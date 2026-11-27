@@ -5,6 +5,35 @@ both the Lite lifecycle commands and the modular API (`perlimen_lite/`). This is
 for synthetic data and loopback HTTP only. Do not attach a tunnel, proxy or LAN
 listener to it. It does not replace or manage the k3s deployment.
 
+## Operator quick reference
+
+Use the repository root for development and the dedicated timer account for deployment.
+These are different targets: stopping your dev checkout does not roll back a release.
+
+| Job | Command or procedure | What to check |
+| --- | --- | --- |
+| Develop | `go-task lite:start` / `go-task lite:stop` | Open `http://127.0.0.1:3300`; stop retains local data. |
+| Test | `go-task service:test SERVICE=users`, `go-task py:test`, `go-task web:test` | For a real start/login/stop check, use the disposable smoke below, not the timer's store. |
+| Deploy | [Automatic Lite deployment](#automatic-lite-deployment-dedicated-nuc-account) | `systemctl --user list-timers perlimen-lite-pull.timer` shows intake, not the deployed SHA. Verify with controller `status`. |
+| Roll back code | [Verify, roll back and stop](#verify-roll-back-and-stop) | Verify the restored SHA, hold and same-account login after a later natural timer cycle. Does not undo migrations or restore data. |
+| Restore data | [Paired backup and restore rehearsal](#paired-backup-and-restore-rehearsal) | Restore the matched database **and** media into empty targets; verify hashes, access and erasure before use. |
+
+### What stays on the existing platform
+
+Perlimen is one product. Its local runtime needs none of the cluster services below.
+That is not a reason to remove them from the existing deployment.
+
+| Dependency | Recommendation and reason |
+| --- | --- |
+| k3s / Argo CD | Keep the cluster and its reconciler for the existing workloads and recovery path. Do not put the loopback target under Argo CD. |
+| Woodpecker / Harbor | Keep image publication, digest updates and the images used for cluster recovery. The Lite timer uses a CI-verified source checkout; it still needs the PostgreSQL image. |
+| OpenBao / ESO | Keep for cluster credentials, including the tunnel token; do not copy secrets into Lite. |
+| Authentik | Keep for operator SSO. Product accounts authenticate through Users without the gateway. |
+| SeaweedFS | Keep the existing media objects, CNPG backups and restore access. The Lite private directory replaces neither historical store. |
+| Cloudflare Tunnel | **Keep for public ingress:** the NUC has no publicly reachable IP. Leave the web and webhook-only routes unchanged; do not point them at this loopback target. See the [tunnel runbook](cloudflare-tunnel.md). |
+
+## Start and stop a development checkout
+
 Prerequisites: `go-task`, Bash, a running systemd user manager, rootless Podman
 (with `pasta`), Python 3.13/uv, Bun, curl, OpenSSL and `ss`. Install the locked web
 dependencies in the checkout once, and again when the lockfile changes:
