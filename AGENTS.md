@@ -6,9 +6,7 @@ This file is the active project briefing for coding agents: product scope, archi
 
 ## Required task startup and skills
 
-- At the start of every new task, before analysis, planning, or edits, read
-  `PROJECT_SPECIFICATION.md`: start with its section map and then the relevant
-  sections, following this repository's specification-reading rules below.
+- At task startup, read the specification header and section map, then only the sections relevant to the task. Use symbol search for a known endpoint or setting.
 - Always load the `graphify` skill and read the existing `graphify-out/graph.json`
   at task startup, including for simple tasks. Inspect its structure and retrieve
   task-relevant nodes and relationships; checking that the file exists is not
@@ -36,7 +34,7 @@ This file is the active project briefing for coding agents: product scope, archi
 ## How To Use This File
 
 - Treat `AGENTS.md` like code: keep it current and under 20k characters. Prefer exact commands over prose.
-- Put durable working rules here. Shipped behavior is described in `PROJECT_SPECIFICATION.md` and the platform in `docs/architecture.md`; when a technical choice changes, update them in the same PR. Scratch implementation notes go in `docs/plans/`, which git ignores.
+- Put durable working rules here. Update `docs/architecture.md` when the platform changes. Scratch implementation notes go in `docs/plans/`, which git ignores.
 - The nearest nested `AGENTS.md` also applies. For `apps/web`, read `apps/web/AGENTS.md` before touching Next.js code.
 
 ## Repository Shape
@@ -59,9 +57,6 @@ graphify-out/             Generated code graph (ignored)
 ## Source Of Truth
 
 - Product, API, data, privacy, and security requirements live in `PROJECT_SPECIFICATION.md`.
-- Never read `PROJECT_SPECIFICATION.md` whole unless its "How to read this file" section says
-  it is small enough. Start with the first read given there (header and section map), then
-  read only the map entries your task touches, or grep when you already know the symbol.
 - That file records shipped behavior only. If it does not describe a behavior, that behavior is not built.
 - `Taskfile.yml` is the local and CI command contract.
 - This repository is the only one. `main` is both code history and ArgoCD desired state (`infra/`). Secrets live in OpenBao/ESO and Bitwarden, never in git; private operator values live in the ignored `ops/local.env`.
@@ -186,19 +181,14 @@ Service ownership and shipped MVP state live in `PROJECT_SPECIFICATION.md` §5.2
 - Internal shared tokens must stay server-side and come from OpenBao/ESO.
 - SeaweedFS/S3 credentials are backend-only. Browsers never receive direct S3 credentials.
 - QR check-in tokens must be short-lived, opaque, revocable, audience-scoped to check-in, and validated server-side. Do not use static QR codes or encode raw user/event IDs as proof.
-- If a task touches auth, sessions, password reset, secret-location encryption, or secrets, add tests and call out residual risk.
 
 ## Testing And Definition Of Done
 
-Verify proportionally: diff review for docs-only edits; the narrowest useful gate and affected service/web tests for code.
-
-Expected gates:
-
-- Web change: `go-task web:lint`, `go-task web:typecheck`, `go-task web:test`; add `go-task web:build` when routing, metadata, or build config changes.
-- Python service change: `go-task service:lint SERVICE=<name>`, `go-task service:test SERVICE=<name>`, plus `go-task py:typecheck` for typed shared impact.
-- Cross-service contract change: tests of both the producing and consuming service, plus web tests if the BFF is affected.
-- Infra change: `go-task infra:check`. A new variable in a service `Settings` needs its ConfigMap or ExternalSecret entry in the same PR.
-- Data or backup-sensitive change: include migration smoke; run the CNPG restore gate only when explicitly approved.
+- Docs or copy: review the diff or rendered text. For a small UI change, check the affected screen. For a bug, reproduce the failing behavior and verify the fix.
+- Prefer an existing focused test. Add a small regression test when existing checks miss a likely failure. Skip duplicate cases, speculative combinations and checks that only assert file text.
+- Verify changed authorization, sessions, secrets and data integrity, including the relevant failure path. Check both ends of a changed service contract. For migrations, smoke-test against a disposable database.
+- Run `go-task infra:check` for manifest changes. Keep service settings and their ConfigMaps or ExternalSecrets together. The CNPG restore drill requires explicit approval.
+- Use wider suites for shared changes or when a focused check cannot establish correctness. CI runs the full checks on main.
 
 Before calling work done:
 
@@ -216,9 +206,9 @@ Before calling work done:
 - Do not add broad compatibility shims for unshipped branch work; replace in-progress code cleanly when asked.
 - Keep comments rare and explain why, not what.
 - If a recurring agent mistake happens, fix this file rather than relying on chat memory.
-- Work in short PRs, one concern each, merged with `gh pr merge --auto --squash` once CI is green. Do not start multi-package programs or master plans without explicit approval.
+- Make small local commits on main. A routine task ends with verified code integrated locally. Publish when requested or already authorized for the task. If branch protection blocks direct publication, report the blocker; ask before opening a source PR or changing protection.
+- Give concurrent writers separate worktrees. Integrate completed work serially. Once its owner has finished, verify the work is in main and the worktree is clean, then remove that task’s worktree with `git worktree remove`. Preserve active, dirty and unmerged worktrees. Keep programs spanning multiple packages within the approved scope.
 - Main-push publication/deployment is explicitly approved and automatic. Do not start manual release pipelines or bypass the CI/digest-PR path without maintainer approval.
 - Do not commit evidence files, logs, review transcripts, "closeout" reports or copies of source into any repository. Put a short verification summary in the commit message.
-- Keep tests proportional to the change and test behavior, not the text of config or CI files.
 - Size safeguards to this project: one maintainer, one NUC, pre-launch MVP. Do not design for hostile insiders, multi-tenant CI or enterprise compliance unless asked.
 - Never disable a working release, deploy or backup path before its replacement has worked end to end.
