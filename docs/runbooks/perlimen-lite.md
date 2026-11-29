@@ -18,6 +18,26 @@ These are different targets: stopping your dev checkout does not roll back a rel
 | Roll back code | [Verify, roll back and stop](#verify-roll-back-and-stop) | Verify the restored SHA, hold and same-account login after a later natural timer cycle. Does not undo migrations or restore data. |
 | Restore data | [Paired backup and restore rehearsal](#paired-backup-and-restore-rehearsal) | Restore the matched database **and** media into empty targets; verify hashes, access and erasure before use. |
 
+### NUC hibernation command
+
+Run `~/bin/k3s-hibernate` as `peregrin` in the normal NUC user session, without
+`sudo`. This is a private host script, not installed or updated by this repo.
+
+| Arguments | Target |
+| --- | --- |
+| `start --lite` | `go-task lite:start` in `/home/peregrin/Projects/perlimen-lite-manual`, regardless of the caller's directory. |
+| `stop --lite` | `go-task lite:stop` in that same checkout. Stops only its user unit; retains the synthetic database and media. |
+| `start` or `start --legacy` | Original k3s wake: restore the saved cluster state. Never falls back to Lite. |
+| `stop` / `stop --full` / `status` | Original k3s hibernation / full hibernation / cluster status. None stops or reports Lite. |
+
+Reserve the manual checkout for this command. Its physical path identifies the
+unit, not the invocation that started it; stop before moving or updating it.
+Use a reviewed local revision and locked web dependencies as described below.
+Do not use the main checkout's web dotenv files or the `perlimen-lite` timer
+account and its release checkout. The shortcut uses the default loopback ports
+below, not shell port overrides. It does not change the timer, wake k3s, start
+a tunnel, or connect production data. A failed Lite start stays a Lite failure.
+
 ### What stays on the existing platform
 
 Perlimen is one product. Its local runtime needs none of the cluster services below.
