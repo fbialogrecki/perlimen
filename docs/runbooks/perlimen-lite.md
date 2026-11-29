@@ -38,6 +38,21 @@ account and its release checkout. The shortcut uses the default loopback ports
 below, not shell port overrides. It does not change the timer, wake k3s, start
 a tunnel, or connect production data. A failed Lite start stays a Lite failure.
 
+### Measured idle footprint on the NUC
+
+In two matched ten-minute windows (11 samples, one per minute after warm-up),
+median RAM was **998.30 MiB** for the legacy stack and **331.28 MiB** for the
+modular runtime: **667.02 MiB less (66.82%)**. Both had **0 MiB sampled swap**
+in those windows. The comparison uses cgroup v2 `memory.current` (includes
+charged file cache): web, four APIs and their four PostgreSQL pod groups,
+including sidecars, versus web, one API and one PostgreSQL. It excludes the
+control plane, unrelated services and desktop. Legacy health probes and normal
+block synchronization remained active; the public tunnel was off.
+
+Legacy ran `554b97b` (image promotion `1ad98c6`); Lite ran `6c561a4`. Data,
+PostgreSQL versions and cache histories differ. Use this as an idle footprint
+comparison, not a throughput benchmark, peak estimate or production RAM limit.
+
 ### What stays on the existing platform
 
 Perlimen is one product. Its local runtime needs none of the cluster services below.
