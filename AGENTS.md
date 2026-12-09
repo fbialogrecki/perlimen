@@ -174,6 +174,8 @@ Service ownership and shipped MVP state live in `PROJECT_SPECIFICATION.md` §5.2
 
 ## Security And Secrets
 
+- For the public monolith outside k3s, the dedicated `perlimen-public` Bitwarden Secrets Manager project owns secrets (including auth and internal tokens). Sync to host+TPM2 systemd credentials only at deployment; never give runtime services BWS access. The OpenBao/ESO rules below still apply to the cluster. See `docs/runbooks/public-credentials.md`.
+
 - Never commit `.env` files, credentials, private keys, tokens, or rendered secrets.
 - `.env.example` may contain names and dummy values only.
 - Product passwords use Argon2id with project-controlled parameters and a pepper from OpenBao.
