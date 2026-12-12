@@ -1,0 +1,33 @@
+[Unit]
+Description=Perlimen public monolith: web
+Requires=perlimen-public-api.service
+After=perlimen-public-api.service
+
+[Service]
+LoadCredentialEncrypted=THRESHOLD_INTERNAL_TOKEN:/etc/credstore.encrypted/perlimen-public/current/THRESHOLD_INTERNAL_TOKEN
+DynamicUser=yes
+WorkingDirectory=/opt/perlimen-public/current/web
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+IPAddressDeny=any
+IPAddressAllow=localhost
+UMask=0077
+LimitCORE=0
+Environment=NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOSTNAME=127.0.0.1 PORT=23300
+Environment=NEXTAUTH_URL=https://perlimen.com AUTH_COOKIE_SECURE=true WEB_TRUSTED_LAN_HTTP=false
+Environment=PERLIMEN_LITE_API_PORT=23800
+Environment=USERS_SERVICE_URL=http://127.0.0.1:23800/users SOCIAL_SERVICE_URL=http://127.0.0.1:23800/social
+Environment=EVENTS_SERVICE_URL=http://127.0.0.1:23800/events MEDIA_SERVICE_URL=http://127.0.0.1:23800/media
+StandardOutput=null
+StandardError=null
+ExecStart=/usr/bin/bash /opt/perlimen-public/current/with-credentials.sh /opt/perlimen-public/current/bun server.js
+ExecStartPost=/usr/bin/curl -q --noproxy * --silent --fail --retry 25 --retry-connrefused --retry-delay 1 --max-time 3 -o /dev/null http://127.0.0.1:23300/
+# The standalone Bun process exits with 143 on a normal systemd stop.
+SuccessExitStatus=143
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

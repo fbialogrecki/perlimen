@@ -5,7 +5,7 @@
 | **Status** | Accepted — describes shipped behavior |
 | **Version** | 1.2.0 |
 | **Owner** | Engineering |
-| **Last updated** | 2026-11-23 |
+| **Last updated** | 2026-12-12 |
 | **Verified against** | `apps/web/src/`, `apps/web/package.json`, `services/*/src/`, `libs/py/perlimen_common/`, `perlimen_lite/`, `infra/argocd/`, `infra/kustomize/`, `.github/workflows/ci.yml`, `.woodpecker/`, `Taskfile.yml`, `pyproject.toml` |
 
 ## Purpose of this file
@@ -373,8 +373,8 @@ product sessions. One dedicated PostgreSQL database holds four isolated schemas,
 a separate Alembic ledger, migration login and non-owner runtime login. Root readiness checks
 the four heads and the private media directory. Lite starts neither a NATS broker nor NATS
 clients. The optional Authentik gateway is a separate process, not part of product login.
-This backend does not replace the k3s deployment.
-See [Perlimen Lite backend](docs/perlimen-lite-backend.md) for the local configuration contract.
+The [NUC system units](docs/runbooks/public-credentials.md) run a separate loopback-only production
+instance of [this backend](docs/perlimen-lite-backend.md) with its own data and BWS credentials, without switching ingress.
 
 ### 6.2 Service-to-service transports
 

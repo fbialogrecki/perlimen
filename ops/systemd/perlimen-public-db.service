@@ -1,0 +1,21 @@
+[Unit]
+Description=Perlimen public monolith: db
+
+[Service]
+LoadCredentialEncrypted=PERLIMEN_LITE_BOOTSTRAP_PASSWORD:/etc/credstore.encrypted/perlimen-public/current/PERLIMEN_LITE_BOOTSTRAP_PASSWORD
+Type=notify
+NotifyAccess=all
+RuntimeDirectory=perlimen-public-db
+RuntimeDirectoryMode=0700
+ExecStartPre=/usr/bin/install -m 0400 -o 70 %d/PERLIMEN_LITE_BOOTSTRAP_PASSWORD %t/perlimen-public-db/password
+ExecStart=/usr/bin/podman run --rm --name perlimen-public-db --pull=never --http-proxy=false \
+    --sdnotify=healthy --health-cmd "pg_isready -h 127.0.0.1 -p 25432 -U lite_bootstrap -d perlimen_lite" --health-interval=5s \
+    --network=host --volume perlimen-public-pg:/var/lib/postgresql/data \
+    --volume %t/perlimen-public-db/password:/run/pg-password:ro,Z \
+    --env POSTGRES_PASSWORD_FILE=/run/pg-password --env POSTGRES_DB=perlimen_lite --env POSTGRES_USER=lite_bootstrap \
+    --env "POSTGRES_INITDB_ARGS=--auth-host=scram-sha-256 --auth-local=scram-sha-256" \
+    docker.io/library/postgres:17-alpine -c listen_addresses=127.0.0.1 -p 25432 -c log_min_error_statement=panic
+ExecStop=/usr/bin/podman stop --ignore --time=30 perlimen-public-db
+TimeoutStartSec=120
+Restart=on-failure
+RestartSec=5

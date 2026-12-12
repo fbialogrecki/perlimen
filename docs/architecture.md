@@ -8,7 +8,9 @@ The product and source are Perlimen. Deployed legacy identifiers are intentional
 
 Perlimen is one product in one repository. “Lite” denotes a local runtime configuration, not a separate product or fork. The opt-in [Lite backend](perlimen-lite-backend.md) runs the product routers in one local FastAPI process, with four isolated schemas in one dedicated PostgreSQL database and media blobs in a private local directory. It does not change the deployed topology below.
 
-Perlimen runs on a single-node k3s cluster on the maintainer's home server. Manifests stay plain Kubernetes so a managed cluster can replace k3s later; no production cloud is provisioned yet.
+The [NUC system services](runbooks/public-credentials.md) run the same backend in production mode with a standalone Next.js build, dedicated PostgreSQL volume and private media. They listen on loopback only, use separate host+TPM2 credentials and do not depend on the Lite timer or k3s. Installing them does not publish the application or move the Cloudflare routes.
+
+The existing cluster deployment uses single-node k3s on the maintainer's home server. Manifests stay plain Kubernetes so a managed cluster can replace k3s later; no production cloud is provisioned yet.
 
 Application workloads, all in namespace `threshold`:
 

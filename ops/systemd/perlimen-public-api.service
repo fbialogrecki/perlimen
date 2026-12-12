@@ -1,0 +1,34 @@
+[Unit]
+Description=Perlimen public monolith: api
+Requires=perlimen-public-db.service perlimen-public-migrate.service
+After=perlimen-public-db.service perlimen-public-migrate.service
+
+[Service]
+LoadCredentialEncrypted=PERLIMEN_LITE_USERS_RUNTIME_PASSWORD:/etc/credstore.encrypted/perlimen-public/current/PERLIMEN_LITE_USERS_RUNTIME_PASSWORD
+LoadCredentialEncrypted=PERLIMEN_LITE_EVENTS_RUNTIME_PASSWORD:/etc/credstore.encrypted/perlimen-public/current/PERLIMEN_LITE_EVENTS_RUNTIME_PASSWORD
+LoadCredentialEncrypted=PERLIMEN_LITE_MEDIA_RUNTIME_PASSWORD:/etc/credstore.encrypted/perlimen-public/current/PERLIMEN_LITE_MEDIA_RUNTIME_PASSWORD
+LoadCredentialEncrypted=PERLIMEN_LITE_SOCIAL_RUNTIME_PASSWORD:/etc/credstore.encrypted/perlimen-public/current/PERLIMEN_LITE_SOCIAL_RUNTIME_PASSWORD
+LoadCredentialEncrypted=THRESHOLD_INTERNAL_TOKEN:/etc/credstore.encrypted/perlimen-public/current/THRESHOLD_INTERNAL_TOKEN
+LoadCredentialEncrypted=THRESHOLD_AUTH_PASSWORD_PEPPER_CURRENT:/etc/credstore.encrypted/perlimen-public/current/THRESHOLD_AUTH_PASSWORD_PEPPER_CURRENT
+LoadCredentialEncrypted=THRESHOLD_AUTH_SESSION_TOKEN_HMAC_KEY:/etc/credstore.encrypted/perlimen-public/current/THRESHOLD_AUTH_SESSION_TOKEN_HMAC_KEY
+LoadCredentialEncrypted=THRESHOLD_AUTH_AUDIT_HASH_KEY:/etc/credstore.encrypted/perlimen-public/current/THRESHOLD_AUTH_AUDIT_HASH_KEY
+User=perlimen-public
+WorkingDirectory=/opt/perlimen-public/current
+ReadWritePaths=/var/lib/perlimen-public/media
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+IPAddressDeny=any
+IPAddressAllow=localhost
+UMask=0077
+LimitCORE=0
+Environment=PERLIMEN_LITE_DATABASE_URL=postgresql://127.0.0.1:25432/perlimen_lite
+Environment=THRESHOLD_ENVIRONMENT=production
+Environment=PERLIMEN_LITE_MEDIA_ROOT=/var/lib/perlimen-public/media
+Environment=THRESHOLD_WEB_HOST=perlimen.com THRESHOLD_AUTH_COOKIE_SECURE=true
+Environment=THRESHOLD_AUTH_DEV_EXPOSE_TOKENS=false THRESHOLD_SMTP_ENABLED=false
+ExecStart=/usr/bin/bash /opt/perlimen-public/current/with-credentials.sh /opt/perlimen-public/current/python/bin/python3.13 -B -m perlimen_lite.serve 23800
+ExecStartPost=/usr/bin/curl -q --noproxy * --silent --fail --retry 25 --retry-connrefused --retry-delay 1 --max-time 3 -o /dev/null http://127.0.0.1:23800/readyz
+Restart=on-failure
+RestartSec=5
