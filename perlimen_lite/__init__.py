@@ -1,1 +1,1 @@
-"""Perlimen's opt-in local backend."""
+"""Perlimen modular monolith for production and local development."""

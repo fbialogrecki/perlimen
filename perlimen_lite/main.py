@@ -1,4 +1,4 @@
-"""One local API with independent sessions for each schema."""
+"""Perlimen API with independent sessions for each schema."""
 
 import asyncio
 from collections.abc import AsyncIterator
@@ -35,11 +35,11 @@ from media import main_dependencies as media
 from perlimen_common.api_security import require_internal_token
 from perlimen_common.health import ok
 from perlimen_lite.database import DOMAINS, endpoint, engine_for, migration_config, required, role
-from perlimen_lite.events import LiteEventOwners
+from perlimen_lite.events import MonolithEventOwner
 from perlimen_lite.media_access import local_asset_lookup, media_access_router
 from perlimen_lite.media_storage import LocalMediaStorage
 from perlimen_lite.smtp import validate_smtp
-from perlimen_lite.social import LiteSocialOwner
+from perlimen_lite.social import MonolithSocialOwner
 from social import main_dependencies as social
 from users import main_dependencies as users
 
@@ -77,7 +77,7 @@ def create_app() -> FastAPI:
     media.settings.upload_temp_dir = str(media_root)
     validate_smtp(users.settings)
 
-    social_owner: SocialOwner = LiteSocialOwner(factories["users"], factories["events"])
+    social_owner: SocialOwner = MonolithSocialOwner(factories["users"], factories["events"])
 
     def erase_social(user_id: str) -> None:
         with factories["social"]() as session:
@@ -118,7 +118,7 @@ def create_app() -> FastAPI:
     app = FastAPI(title="Perlimen", lifespan=lifespan)
     app.add_exception_handler(SessionAuthenticationError, session_authentication_error)
     app.state.social_owner = social_owner
-    event_owner: EventOwner = LiteEventOwners(factories["users"], factories["social"])
+    event_owner: EventOwner = MonolithEventOwner(factories["users"], factories["social"])
     app.state.event_owner = event_owner
 
     app.state.internal_token = internal_token

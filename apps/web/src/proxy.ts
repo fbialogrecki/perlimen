@@ -1,7 +1,7 @@
 import { type NextRequest, NextResponse } from "next/server"
 
 import { resolveCookieSecurity } from "@/lib/auth/cookie-security"
-import { stampLiteRequest } from "@/lib/http/lite-diagnostics"
+import { stampDiagnosticRequest } from "@/lib/http/request-diagnostics"
 import { buildSecurityHeaders } from "@/lib/http/security-headers"
 
 export function proxy(request: NextRequest) {
@@ -10,7 +10,7 @@ export function proxy(request: NextRequest) {
     authCookieSecure: process.env.AUTH_COOKIE_SECURE,
     trustedLanHttp: process.env.WEB_TRUSTED_LAN_HTTP,
   })
-  const headers = stampLiteRequest(request, request.nextUrl.pathname)
+  const headers = stampDiagnosticRequest(request, request.nextUrl.pathname)
   const response = NextResponse.next(headers ? { request: { headers } } : undefined)
   const securityHeaders = buildSecurityHeaders({
     nodeEnv: process.env.NODE_ENV,

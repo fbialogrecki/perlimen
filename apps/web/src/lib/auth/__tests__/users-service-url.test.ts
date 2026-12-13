@@ -21,7 +21,7 @@ describe("users service URL config", () => {
     )
   })
 
-  it("pins Lite to the exact loopback users endpoint on the launcher port", () => {
+  it("pins the monolith to the configured loopback users endpoint", () => {
     const base = "http://127.0.0.1:3800/users"
     expect(resolveUsersServiceUrl(`${base}/`, "3800")).toBe(base)
     for (const other of [

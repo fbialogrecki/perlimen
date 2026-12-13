@@ -5,7 +5,7 @@ import { getSession } from "@/lib/auth/session"
 /**
  * Rejects cross-origin mutations (lightweight CSRF guard for BFF route
  * handlers). Browsers send Origin on POST/PUT/DELETE; we require it to match
- * the configured Lite web origin or, in standalone mode, the request host.
+ * the configured web origin or, in standalone mode, the request host.
  */
 export async function assertSameOrigin(request: Request): Promise<boolean> {
   const origin = request.headers.get("origin")

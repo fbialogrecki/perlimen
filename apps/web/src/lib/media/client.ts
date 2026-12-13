@@ -1,6 +1,6 @@
 import "server-only"
 
-import { correlateLiteCall } from "@/lib/http/lite-diagnostics"
+import { correlateServerCall } from "@/lib/http/request-diagnostics"
 import { mediaCacheControl } from "@/lib/media/cache"
 import { trustedAuthorHeaders } from "@/lib/social/client"
 
@@ -15,12 +15,12 @@ function baseUrl(): string {
   const value = process.env.MEDIA_SERVICE_URL
   if (!value?.trim()) throw new MediaServiceConfigurationError()
   const base = value.replace(/\/$/, "")
-  const litePort = process.env.PERLIMEN_LITE_API_PORT
-  if (litePort !== undefined) {
-    const port = Number(litePort)
-    if (String(port) !== litePort || !Number.isInteger(port) || port < 1024 || port > 65535 ||
+  const apiPort = process.env.PERLIMEN_LITE_API_PORT
+  if (apiPort !== undefined) {
+    const port = Number(apiPort)
+    if (String(port) !== apiPort || !Number.isInteger(port) || port < 1024 || port > 65535 ||
         base !== `http://127.0.0.1:${port}/media`) {
-      throw new MediaServiceConfigurationError("Lite media service must use its configured loopback endpoint")
+      throw new MediaServiceConfigurationError("Media service must use its configured loopback endpoint")
     }
   }
   return base
@@ -40,7 +40,7 @@ export async function uploadMediaAsset(request: Request): Promise<Response> {
     "X-Threshold-Internal-Token": internalToken(),
     ...userHeaders,
   })
-  await correlateLiteCall(headers)
+  await correlateServerCall(headers)
   for (const name of ["content-type", "content-length"]) {
     const value = request.headers.get(name)
     if (value !== null) headers.set(name, value)
@@ -60,18 +60,18 @@ export async function uploadMediaAsset(request: Request): Promise<Response> {
 }
 
 export async function fetchMediaAsset(path: string): Promise<Response> {
-  const lite = process.env.PERLIMEN_LITE_API_PORT !== undefined
-  const user = lite ? await trustedAuthorHeaders() : null
+  const monolithConfigured = process.env.PERLIMEN_LITE_API_PORT !== undefined
+  const user = monolithConfigured ? await trustedAuthorHeaders() : null
   const response = await fetch(`${baseUrl()}/media/assets/${path}`, {
     headers: { "X-Threshold-Internal-Token": internalToken(), ...user },
     cache: "no-store",
-    redirect: lite ? "error" : undefined,
+    redirect: monolithConfigured ? "error" : undefined,
   })
   return new Response(response.body, {
     status: response.status,
     headers: {
       "content-type": response.headers.get("content-type") ?? "application/octet-stream",
-      "cache-control": lite ? "private, no-store" : mediaCacheControl(response.status),
+      "cache-control": monolithConfigured ? "private, no-store" : mediaCacheControl(response.status),
     },
   })
 }

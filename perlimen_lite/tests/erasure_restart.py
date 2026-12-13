@@ -1,4 +1,4 @@
-"""Account erasure across a hard restart of the real Lite API process."""
+"""Account erasure across a hard restart of the Perlimen API process."""
 
 import os
 import secrets
@@ -45,7 +45,7 @@ def wait_until[T](probe: Callable[[], T | None], timeout: float = 10) -> T:
 
 
 @contextmanager
-def serve_lite(client: httpx.Client, port: int) -> Iterator[subprocess.Popen[bytes]]:
+def serve_api(client: httpx.Client, port: int) -> Iterator[subprocess.Popen[bytes]]:
     with subprocess.Popen(
         [sys.executable, "-m", "perlimen_lite.serve", str(port)],
         env={
@@ -59,7 +59,7 @@ def serve_lite(client: httpx.Client, port: int) -> Iterator[subprocess.Popen[byt
     ) as process:
 
         def ready() -> bool | None:
-            assert process.poll() is None, "Lite exited before readiness"
+            assert process.poll() is None, "API exited before readiness"
             try:
                 return True if client.get("/readyz").status_code == 200 else None
             except httpx.ConnectError:
@@ -224,7 +224,7 @@ def check_erasure_restart(root: Path) -> None:
         ):
             username = "erasure-fixture"
             login = {"email_or_username": username, "password": password}
-            with serve_lite(owner, port) as original_process:
+            with serve_api(owner, port) as original_process:
                 principal = register(owner, username)
                 owner_id = principal["X-Threshold-User-Id"]
                 control = register(other, "erasure-control")
@@ -359,7 +359,7 @@ def check_erasure_restart(root: Path) -> None:
                     assert original_process.wait(timeout=5) == -9
 
             root.chmod(0o700)
-            with serve_lite(other, port) as restarted:
+            with serve_api(other, port) as restarted:
                 assert restarted.pid != original_process.pid
                 assert upload(owner, principal).status_code == 409
                 assert (

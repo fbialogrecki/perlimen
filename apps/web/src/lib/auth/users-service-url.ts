@@ -5,18 +5,18 @@ export class UsersServiceConfigurationError extends Error {
   }
 }
 
-export function resolveUsersServiceUrl(value: string | undefined, litePort?: string): string {
+export function resolveUsersServiceUrl(value: string | undefined, apiPort?: string): string {
   if (!value?.trim()) {
     throw new UsersServiceConfigurationError()
   }
   const base = value.replace(/\/$/, "")
-  if (litePort !== undefined) {
-    const port = Number(litePort)
+  if (apiPort !== undefined) {
+    const port = Number(apiPort)
     if (
       !Number.isInteger(port) || port < 1024 || port > 65535 ||
-      String(port) !== litePort || base !== `http://127.0.0.1:${port}/users`
+      String(port) !== apiPort || base !== `http://127.0.0.1:${port}/users`
     ) {
-      throw new UsersServiceConfigurationError("Lite users service must use its configured loopback endpoint")
+      throw new UsersServiceConfigurationError("Users service must use its configured loopback endpoint")
     }
   }
   return base

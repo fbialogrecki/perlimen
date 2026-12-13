@@ -1,7 +1,7 @@
 import "server-only"
 
 import { assertSameOrigin, requireSession } from "@/lib/http/guard"
-import { correlateLiteCall } from "@/lib/http/lite-diagnostics"
+import { correlateServerCall } from "@/lib/http/request-diagnostics"
 import { safeLogFailure } from "@/lib/http/safe-log"
 import { trustedAuthorHeaders } from "@/lib/social/client"
 
@@ -46,7 +46,7 @@ export async function eventsCall(
     "X-Threshold-Internal-Token": internalToken(),
     ...(userHeaders ?? {}),
   })
-  await correlateLiteCall(headers)
+  await correlateServerCall(headers)
   let body: string | undefined
   if (options.json !== undefined) {
     headers.set("content-type", "application/json")

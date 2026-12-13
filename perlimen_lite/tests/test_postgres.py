@@ -1,4 +1,4 @@
-"""Opt-in integration test. Requires a pristine, disposable Lite Postgres."""
+"""Run the monolith on a fresh, disposable PostgreSQL instance."""
 
 import json
 import os
@@ -33,7 +33,7 @@ from perlimen_lite.database import (
     required,
     role,
 )
-from perlimen_lite.tests.erasure_restart import check_erasure_restart, serve_lite
+from perlimen_lite.tests.erasure_restart import check_erasure_restart, serve_api
 from PIL import Image
 from sqlalchemy import Connection, Engine, event, select
 from sqlalchemy.exc import ProgrammingError
@@ -186,7 +186,7 @@ def test_migrate_and_serve_fresh_postgres(tmp_path: Path, monkeypatch: pytest.Mo
     root = tmp_path / "media"
     root.mkdir(mode=0o700)
     monkeypatch.setenv("PERLIMEN_LITE_MEDIA_ROOT", str(root))
-    monkeypatch.setenv("THRESHOLD_INTERNAL_TOKEN", "lite-smoke-test-only")
+    monkeypatch.setenv("THRESHOLD_INTERNAL_TOKEN", "monolith-smoke-test-only")
     from perlimen_lite.main import app
 
     check_operator_identity(monkeypatch)
@@ -208,7 +208,7 @@ def test_migrate_and_serve_fresh_postgres(tmp_path: Path, monkeypatch: pytest.Mo
             client.get("/social/v1/groups", headers={"X-Threshold-User-Id": "forged"}).status_code
             == 401
         )
-        client.headers["X-Threshold-Internal-Token"] = "lite-smoke-test-only"
+        client.headers["X-Threshold-Internal-Token"] = "monolith-smoke-test-only"
         groups = client.get("/social/v1/groups")
         assert groups.status_code == 200
         assert "techno-warsaw" in {group["slug"] for group in groups.json()}
@@ -223,17 +223,17 @@ def test_migrate_and_serve_fresh_postgres(tmp_path: Path, monkeypatch: pytest.Mo
         registered = client.post(
             f"{auth_path}/register",
             json={
-                "email": "lite@example.test",
-                "username": "litestage",
+                "email": "monolith@example.test",
+                "username": "monolithtest",
                 "password": password,
             },
         )
         assert registered.status_code == 201
         assert client.cookies.get("threshold_refresh", path=auth_path)
-        assert client.get(f"{auth_path}/me").json()["user"]["username"] == "litestage"
+        assert client.get(f"{auth_path}/me").json()["user"]["username"] == "monolithtest"
 
         client.cookies.clear()
-        credentials = {"email_or_username": "litestage", "password": password}
+        credentials = {"email_or_username": "monolithtest", "password": password}
         login = client.post(f"{auth_path}/login", json=credentials)
         assert login.status_code == 200
         first_refresh = client.cookies.get("threshold_refresh")
@@ -268,14 +268,14 @@ def check_operator_identity(monkeypatch: pytest.MonkeyPatch) -> None:
     identity = {
         "subject": "isolated-operator-subject",
         "email": "operator@example.test",
-        "username": "lite-operator",
+        "username": "test-operator",
     }
     headers = {"X-Threshold-Internal-Token": required("THRESHOLD_INTERNAL_TOKEN")}
     endpoint_path = "/users/internal/v1/operator-identity"
     profile_path = f"/users/v1/profiles/{identity['username']}"
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     jwk = RSAAlgorithm.to_jwk(key.public_key(), as_dict=True)
-    jwks = json.dumps({"keys": [{**jwk, "kid": "lite-test"}]}).encode()
+    jwks = json.dumps({"keys": [{**jwk, "kid": "test-key"}]}).encode()
 
     class SyntheticJwks(BaseHTTPRequestHandler):
         def do_GET(self) -> None:
@@ -288,7 +288,7 @@ def check_operator_identity(monkeypatch: pytest.MonkeyPatch) -> None:
     with HTTPServer(("127.0.0.1", 0), SyntheticJwks) as issuer, monkeypatch.context() as patch:
         issuer.timeout = 10
         jwks_origin = f"http://127.0.0.1:{issuer.server_port}"
-        audience = "lite-admin-test"
+        audience = "test-admin"
         patch.setenv("THRESHOLD_AUTHENTIK_AUDIENCE", audience)
         patch.setenv("no_proxy", "127.0.0.1")
         from auth_gateway import main as gateway
@@ -311,25 +311,25 @@ def check_operator_identity(monkeypatch: pytest.MonkeyPatch) -> None:
             },
             key,
             algorithm="RS256",
-            headers={"kid": "lite-test"},
+            headers={"kid": "test-key"},
         )
         bearer = {"Authorization": f"Bearer {token}"}
         patch.setattr(gateway, "jwt_verifier", gateway._build_jwt_verifier(config))
         patch.setattr(gateway, "users_profile_client", gateway._build_users_profile_client(config))
         with (
-            httpx.Client(base_url=origin, timeout=5, trust_env=False) as lite,
-            serve_lite(lite, port),
+            httpx.Client(base_url=origin, timeout=5, trust_env=False) as api,
+            serve_api(api, port),
             TestClient(gateway.app) as operator,
             ThreadPoolExecutor(max_workers=1) as pool,
         ):
             pool.submit(issuer.handle_request)
-            assert lite.post(endpoint_path, json=identity).status_code == 401
-            assert lite.post(endpoint_path, json=identity, headers=bearer).status_code == 401
-            extra_claim = lite.post(
+            assert api.post(endpoint_path, json=identity).status_code == 401
+            assert api.post(endpoint_path, json=identity, headers=bearer).status_code == 401
+            extra_claim = api.post(
                 endpoint_path, json={**identity, "roles": ["moderator"]}, headers=headers
             )
             assert extra_claim.status_code == 422
-            legacy = lite.post(
+            legacy = api.post(
                 "/users/internal/v1/current-profile",
                 json={"authentik_subject": identity["subject"], "username": identity["username"]},
                 headers=headers,
@@ -340,9 +340,9 @@ def check_operator_identity(monkeypatch: pytest.MonkeyPatch) -> None:
                 assert result.status_code == 200
                 assert result.json() == {"status": "authenticated", **identity}
                 assert "set-cookie" not in result.headers
-            assert lite.get(profile_path, headers=headers).status_code == 404
+            assert api.get(profile_path, headers=headers).status_code == 404
             for path in ("/users/v1/auth/me", "/users/v1/moderation/reports"):
-                assert lite.get(path, headers=headers | bearer).status_code == 401
+                assert api.get(path, headers=headers | bearer).status_code == 401
 
             engine = engine_for(endpoint(), "users", "runtime")
             try:
@@ -357,7 +357,7 @@ def check_operator_identity(monkeypatch: pytest.MonkeyPatch) -> None:
                     ):
                         rows = conn.exec_driver_sql(f"SELECT 1 FROM {table} LIMIT 1")
                         assert rows.first() is None
-                registration = lite.post(
+                registration = api.post(
                     "/users/v1/auth/register",
                     headers=headers,
                     json={
@@ -371,7 +371,7 @@ def check_operator_identity(monkeypatch: pytest.MonkeyPatch) -> None:
                     "status": "authenticated",
                     **identity,
                 }
-                assert lite.get(profile_path, headers=headers).status_code == 200
+                assert api.get(profile_path, headers=headers).status_code == 200
                 with engine.connect() as conn:
                     assert conn.exec_driver_sql(
                         "SELECT username, email, authentik_subject FROM application_users"

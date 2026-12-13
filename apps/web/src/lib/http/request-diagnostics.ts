@@ -13,7 +13,7 @@ function nowUs(): number {
 }
 
 // Only Proxy may stamp these headers. Never trust incoming values.
-export function stampLiteRequest(request: Request, pathname: string): Headers | undefined {
+export function stampDiagnosticRequest(request: Request, pathname: string): Headers | undefined {
   if (!process.env.PERLIMEN_LITE_BFF_LOG) return
   const measured = pathname === "/app"
     ? request.method === "GET" || request.method === "HEAD"
@@ -37,13 +37,13 @@ function readRequestId(incoming: Headers): string | null {
   return id?.length === 32 && requestIdPattern.test(id) ? id : null
 }
 
-export async function correlateLiteCall(outgoing: Headers): Promise<void> {
+export async function correlateServerCall(outgoing: Headers): Promise<void> {
   if (!process.env.PERLIMEN_LITE_BFF_LOG) return
   const id = readRequestId(await headers())
   if (id) outgoing.set("x-request-id", id)
 }
 
-export async function observeLiteResponse(route: Route, incoming?: Headers): Promise<void> {
+export async function observeBffResponse(route: Route, incoming?: Headers): Promise<void> {
   const log = process.env.PERLIMEN_LITE_BFF_LOG
   if (!log) return
   incoming ??= await headers()

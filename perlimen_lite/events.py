@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
-class LiteEventOwners:
+class MonolithEventOwner:
     users: sessionmaker[Session]
     social: sessionmaker[Session]
 

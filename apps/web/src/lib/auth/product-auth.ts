@@ -4,7 +4,7 @@ import { cookies } from "next/headers"
 
 import { REFRESH_COOKIE, SESSION_COOKIE } from "@/lib/auth/cookies"
 import { resolveUsersServiceUrl, UsersServiceConfigurationError } from "@/lib/auth/users-service-url"
-import { correlateLiteCall } from "@/lib/http/lite-diagnostics"
+import { correlateServerCall } from "@/lib/http/request-diagnostics"
 import type { NotificationPreferences } from "@/lib/notification-preferences"
 
 /**
@@ -39,14 +39,14 @@ async function call(
     method: "GET",
   },
 ): Promise<UsersResponse> {
-  const litePort = process.env.PERLIMEN_LITE_API_PORT
-  const base = resolveUsersServiceUrl(USERS_SERVICE_URL, litePort)
+  const apiPort = process.env.PERLIMEN_LITE_API_PORT
+  const base = resolveUsersServiceUrl(USERS_SERVICE_URL, apiPort)
   const headers = new Headers({ accept: "application/json" })
-  if (litePort !== undefined) {
+  if (apiPort !== undefined) {
     const token = process.env.THRESHOLD_INTERNAL_TOKEN
-    if (!token) throw new UsersServiceConfigurationError("Lite users service token is not configured")
+    if (!token) throw new UsersServiceConfigurationError("Users service token is not configured")
     headers.set("X-Threshold-Internal-Token", token)
-    await correlateLiteCall(headers)
+    await correlateServerCall(headers)
   }
   let requestBody: string | undefined
 
@@ -64,7 +64,7 @@ async function call(
     headers,
     body: requestBody,
     cache: "no-store",
-    redirect: litePort === undefined ? undefined : "error",
+    redirect: apiPort === undefined ? undefined : "error",
   })
 
   const setCookies = response.headers.getSetCookie?.() ?? []

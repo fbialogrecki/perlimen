@@ -8,15 +8,15 @@ const originalEnvironment = {
   nodeEnv: process.env.NODE_ENV,
   authCookieSecure: process.env.AUTH_COOKIE_SECURE,
   trustedLanHttp: process.env.WEB_TRUSTED_LAN_HTTP,
-  liteBffLog: process.env.PERLIMEN_LITE_BFF_LOG,
+  diagnosticBffLog: process.env.PERLIMEN_LITE_BFF_LOG,
 }
 
 function restoreEnvironment(): void {
   environment.NODE_ENV = originalEnvironment.nodeEnv
   process.env.AUTH_COOKIE_SECURE = originalEnvironment.authCookieSecure
   process.env.WEB_TRUSTED_LAN_HTTP = originalEnvironment.trustedLanHttp
-  if (originalEnvironment.liteBffLog === undefined) delete process.env.PERLIMEN_LITE_BFF_LOG
-  else process.env.PERLIMEN_LITE_BFF_LOG = originalEnvironment.liteBffLog
+  if (originalEnvironment.diagnosticBffLog === undefined) delete process.env.PERLIMEN_LITE_BFF_LOG
+  else process.env.PERLIMEN_LITE_BFF_LOG = originalEnvironment.diagnosticBffLog
 }
 
 afterEach(restoreEnvironment)
@@ -36,7 +36,7 @@ describe("proxy security configuration", () => {
   })
 })
 
-it("replaces forged Lite stamps on measured routes and strips them elsewhere", () => {
+it("replaces forged diagnostic stamps on measured routes and strips them elsewhere", () => {
   environment.NODE_ENV = "development"
   process.env.PERLIMEN_LITE_BFF_LOG = "/unused/bff.jsonl"
   const id = "x-perlimen-lite-request-id"

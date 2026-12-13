@@ -27,7 +27,7 @@ def owner_session(factory: sessionmaker[Session]) -> Iterator[Session]:
 
 
 @dataclass(frozen=True)
-class LiteSocialOwner:
+class MonolithSocialOwner:
     users: sessionmaker[Session]
     events: sessionmaker[Session]
 
