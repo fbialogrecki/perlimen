@@ -21,100 +21,57 @@ The MVP excludes ticketing, payments, direct messages, creator monetization, mob
 
 == Architecture
 
+Perlimen runs a Next.js web app and a modular FastAPI backend. Its four domains use separate PostgreSQL schemas in one database. The API owns private media storage.
+
 [cols="1,3",options="header"]
 |===
-|Component |Responsibility
-|`apps/web` |Next.js App Router frontend and browser-facing BFF
-|`services/users` |Product authentication, sessions, profiles, pages, follows, and canonical blocks
-|`services/social` |Groups, posts, comments, reactions, chronological feed, and moderation
-|`services/events` |Event CRUD, public event reads, follows, boosts, guestlists, and check-in
-|`services/media` |Image validation, metadata, derivatives, and S3-compatible storage
-|`services/auth-gateway` |Authentik-backed SSO edge for internal and administrative surfaces
-|`libs/py` |Shared Python helpers
+|Path |Responsibility
+|`apps/web/` |Next.js App Router, UI and browser-facing BFF
+|`perlimen_lite/` |Composition, migrations, runtime and cross-domain calls
+|`services/users/` |Product auth, sessions, profiles, Pages, follows, blocks and erasure
+|`services/social/` |Groups, posts, comments, reactions, Feed and moderation
+|`services/events/` |Events, follows, boosts, guestlists and QR check-in
+|`services/media/` |Image validation, derivatives and private files
+|`services/auth-gateway/` |Optional operator SSO, separate from product auth
+|`libs/py/` |Shared Python helpers
+|`ops/` |Development launcher, system units, credentials, backup and restore
+|`ci/` |Delivery and dependency checks
 |===
 
-Runtime stack:
-
-* Web: Next.js, React, TypeScript, Tailwind CSS, Bun
-* Services: Python 3.13, FastAPI, SQLAlchemy, Alembic
-* Data: PostgreSQL via CloudNativePG; S3-compatible object storage
-* Messaging: NATS Core
-* Secrets: OpenBao and External Secrets Operator
-* Delivery: Woodpecker CI, Harbor, Argo CD, Kustomize, Kubernetes
-* Observability: OpenTelemetry and the Grafana LGTM stack
-
-== Repository layout
-
-[source,text]
-----
-apps/web/                 Next.js frontend and BFF
-services/                 FastAPI services
-libs/py/                  Shared Python package
-infra/                    Argo CD app-of-apps, Kustomize overlays, Helm values
-ops/                      Operator scripts (secret seeding, token rotation, backups)
-docs/                     Architecture, release and deploy flow, runbooks
-.github/workflows/         Public GitHub validation
-.woodpecker/               Trusted release pipeline
-Taskfile.yml               Local and CI command contract
-----
-
-Argo CD deploys `infra/` from `main`. Secret values live in OpenBao and are referenced through External Secrets; private operator values stay in the git-ignored `ops/local.env`. See link:docs/architecture.md[Architecture] and link:docs/release-and-deploy.md[Release and deploy].
-
-== Prerequisites
-
-* Git
-* https://taskfile.dev/[Task] (`go-task`)
-* https://bun.sh/[Bun]
-* Python 3.13
-* https://docs.astral.sh/uv/[uv]
-
-Container workflows additionally require an OCI builder.
-
 == Getting started
+
+Install Git, Python 3.13, uv, Bun 1.4.4 and rootless Podman. The integrated Linux development launcher requires systemd and pasta. It creates private synthetic data, without production credentials.
 
 [source,bash]
 ----
 git clone https://github.com/fbialogrecki/perlimen.git
-cd threshold
+cd perlimen
 uv sync --frozen
-go-task web:install
-cp apps/web/.env.example apps/web/.env.local
-go-task web:dev
+(cd apps/web && bun install --frozen-lockfile)
+bash ops/dev.sh start
 ----
 
-Open http://localhost:3000[]. The example environment file contains development placeholders only. Never commit `.env.local`, credentials, tokens, kubeconfigs, or rendered Kubernetes secrets.
+Open http://127.0.0.1:3300[] and run `bash ops/dev.sh stop` when done.
+See link:docs/runbooks/development.md[development and isolated checks].
 
-The full integrated environment requires PostgreSQL, NATS, object storage, and private deployment configuration.
-
-== Quality gates
+== Checks
 
 [source,bash]
 ----
-export PATH="$HOME/.bun/bin:$PATH"
-go-task check
-go-task repo:secret-scan
+uv lock --check
+uv run --frozen ruff check .
+uv run --frozen mypy .
+uv run --frozen pytest
+bash ops/tests/fresh-postgres.sh
+cd apps/web
+bun audit
+bun test
+bunx tsc --noEmit
+bun run lint
+bun run build
 ----
 
-Focused commands:
-
-[source,bash]
-----
-go-task web:lint
-go-task web:typecheck
-go-task web:test
-go-task web:build
-go-task py:lint
-go-task py:typecheck
-go-task py:test
-----
-
-== Contributing
-
-Focused issues and pull requests are welcome. Keep changes inside the stated MVP scope, add tests for changed behavior, run the quality gates, and never commit secrets or private operational data.
-
-Untrusted pull-request jobs run without release, registry-push, signing, Kubernetes, or GitOps credentials.
-
-Application/build-input pushes to `main` deploy automatically: the trusted Woodpecker pipeline waits for GitHub Actions `ci-ok` on that exact commit, pushes commit-addressed images to Harbor, and opens an auto-merging digest-only pull request against `infra/`. Argo CD deploys the merged digests. Docs and infrastructure-only pushes do not republish images. Product source is never synchronized through a private mirror; credentials remain in the trusted CI installation.
+See link:PROJECT_SPECIFICATION.md[product contracts], link:docs/architecture.md[architecture], link:docs/backend.md[backend], link:docs/release-and-deploy.md[releases] and link:docs/runbooks/backup-restore.md[recovery]. The public NUC serves one monolith via Cloudflare Tunnel. Source publication and production activation are separate checks.
 
 == Security
 

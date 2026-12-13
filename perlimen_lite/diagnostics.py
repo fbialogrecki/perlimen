@@ -1,4 +1,4 @@
-"""Local Lite request diagnostics; never serialize request or exception data."""
+"""Local request diagnostics. Never serialize request or exception data."""
 
 import json
 import logging
@@ -34,7 +34,7 @@ class DiagnosticFormatter(logging.Formatter):
 
 
 def configure_diagnostics() -> None:
-    """Configure Lite process logs before Uvicorn starts, with log_config=None and no access log."""
+    """Configure process logs before Uvicorn starts, with log_config=None and no access log."""
     handler = logging.StreamHandler()
     handler.setFormatter(DiagnosticFormatter())
     logging.basicConfig(level=logging.WARNING, handlers=[handler], force=True)

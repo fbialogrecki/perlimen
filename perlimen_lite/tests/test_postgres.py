@@ -15,7 +15,6 @@ from threading import Barrier
 
 import httpx
 import jwt
-import nats
 import psycopg
 import pytest
 from alembic.script import ScriptDirectory
@@ -188,18 +187,6 @@ def test_migrate_and_serve_fresh_postgres(tmp_path: Path, monkeypatch: pytest.Mo
     root.mkdir(mode=0o700)
     monkeypatch.setenv("PERLIMEN_LITE_MEDIA_ROOT", str(root))
     monkeypatch.setenv("THRESHOLD_INTERNAL_TOKEN", "lite-smoke-test-only")
-    from social.main_dependencies import settings as social_settings
-    from users.main_dependencies import settings as users_settings
-
-    monkeypatch.setattr(social_settings, "nats_enabled", True)
-    monkeypatch.setattr(users_settings, "nats_enabled", True)
-    broker_attempts: list[None] = []
-
-    async def unexpected_broker(*args: object, **kwargs: object) -> None:
-        broker_attempts.append(None)
-        raise AssertionError("Lite attempted a NATS connection")
-
-    monkeypatch.setattr(nats, "connect", unexpected_broker)
     from perlimen_lite.main import app
 
     check_operator_identity(monkeypatch)
@@ -269,7 +256,6 @@ def test_migrate_and_serve_fresh_postgres(tmp_path: Path, monkeypatch: pytest.Mo
         assert not client.cookies
         check_social_policy(client)
         check_events(client)
-    assert not broker_attempts
 
     check_erasure_restart(root)
 
@@ -308,7 +294,6 @@ def check_operator_identity(monkeypatch: pytest.MonkeyPatch) -> None:
         from auth_gateway import main as gateway
 
         config = GatewaySettings(
-            users_transport="http",
             users_base_url=f"{origin}/users",
             authentik_issuer=jwks_origin,
             authentik_jwks_url=f"{jwks_origin}/jwks",

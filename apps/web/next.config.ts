@@ -5,7 +5,16 @@ const withNextIntl = createNextIntlPlugin("./src/i18n/request.ts");
 
 const nextConfig: NextConfig = {
   output: "standalone",
+  // An unrelated ancestor lockfile must not change the standalone server path.
+  outputFileTracingRoot: __dirname,
+  turbopack: { root: __dirname },
   reactCompiler: true,
+  // The media API already provides sized WebP files and checks session cookies.
+  // Request them directly instead of passing them through a second image cache.
+  images: { unoptimized: true },
+  outputFileTracingExcludes: {
+    "next-server": ["**/node_modules/sharp/**/*", "**/node_modules/@img/**/*"],
+  },
   logging: {
     // These incoming URLs contain single-use credentials.
     incomingRequests: { ignore: [/^\/(?:reset-password|verify-email)\/?(?:\?|$)/] },

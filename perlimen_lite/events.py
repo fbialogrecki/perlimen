@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from typing import Unpack
 
 from events.domain.models import Event
-from events.owner import EventOwner, Notification
+from events.owner import Notification
 from fastapi import HTTPException, Response
 from pydantic import ValidationError
 from social.api.routes import create_event_announcement
@@ -29,17 +29,8 @@ class LiteEventOwners:
     users: sessionmaker[Session]
     social: sessionmaker[Session]
 
-    def port(self) -> EventOwner:
-        return EventOwner(
-            check_page_role=self.check_page_role,
-            get_artist_ref=lambda artist_id: self.get_artist_refs([artist_id]).get(artist_id),
-            get_artist_refs=self.get_artist_refs,
-            get_active_user_refs=self.get_active_user_refs,
-            get_user_by_username=self.get_user_by_username,
-            notify_user=self.notify_user,
-            announce_event=self.announce_event,
-            retry_announcement_on_conflict=True,
-        )
+    def get_artist_ref(self, artist_id: str) -> dict[str, str] | None:
+        return self.get_artist_refs([artist_id]).get(artist_id)
 
     def check_page_role(self, page_id: str, user_id: str) -> str | None:
         with self.users() as session:
@@ -90,7 +81,7 @@ class LiteEventOwners:
                     session, NotificationCreateRequest.model_validate(payload), Response()
                 )
         except (HTTPException, SQLAlchemyError, ValidationError):
-            logger.warning("Lite event notification unavailable")
+            logger.warning("event notification unavailable")
             return False
         return True
 
@@ -110,6 +101,6 @@ class LiteEventOwners:
                     Response(),
                 )
         except (HTTPException, SQLAlchemyError, ValidationError):
-            logger.warning("Lite event announcement unavailable")
+            logger.warning("event announcement unavailable")
             return False
         return True

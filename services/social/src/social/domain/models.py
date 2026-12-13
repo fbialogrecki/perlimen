@@ -242,21 +242,6 @@ class CommentReaction(Base):
     comment: Mapped[Comment] = relationship(back_populates="reactions")
 
 
-class UserBlock(Base):
-    __tablename__ = "user_blocks"
-    __table_args__ = (
-        UniqueConstraint("blocker_user_id", "blocked_user_id", name="uq_user_blocks_pair"),
-        Index("ix_user_blocks_blocked_user_id", "blocked_user_id"),
-    )
-
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
-    blocker_user_id: Mapped[str] = mapped_column(String(36), nullable=False)
-    blocker_username: Mapped[str | None] = mapped_column(String(150), nullable=True)
-    blocked_user_id: Mapped[str] = mapped_column(String(36), nullable=False)
-    blocked_username: Mapped[str | None] = mapped_column(String(150), nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
-
-
 class SafetyReport(Base):
     __tablename__ = "safety_reports"
     __table_args__ = (

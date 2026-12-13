@@ -1,6 +1,6 @@
 # Public monolith credentials on the NUC
 
-Bitwarden Secrets Manager (BWS) is the recovery source. The offline copy for system services is encrypted with both the NUC host key and TPM2. This does not change k3s/OpenBao, the Lite timer, the tunnel route or any existing database password.
+Bitwarden Secrets Manager (BWS) is the recovery source. The offline copy for system services is encrypted with both the NUC host key and TPM2. This does not change the tunnel route or any existing database password.
 
 1. In Secrets Manager, create the separate `perlimen-public` project. As its owner, populate the keys printed by `python3 ops/public_credentials.py --names`. For a **new, empty** database generate independent random values (at least 32 characters) using the password generator. `TUNNEL_TOKEN` is instead the actual connector token for the selected Cloudflare tunnel. Do not copy credentials from the synthetic Lite target. Never paste secrets into chat or put them in command arguments.
 2. Give a dedicated machine account **read only** access to that project and no other projects. Issue a deploy token. Do not use the legacy unseal token. Keep recovery access through a separate human BWS account.
@@ -21,7 +21,7 @@ For the separately authorized public route and boot activation, see [Active NUC 
 
 The system units in `ops/systemd/perlimen-public-*.service` use a root-owned `/opt/perlimen-public/current` release with `bun`, `web/server.js` (Next standalone plus `.next/static`), `with-credentials.sh`, `perlimen_lite/` and `python/bin/python3.13` with the frozen non-editable workspace packages in its site-packages. Do not symlink into an operator checkout. The `perlimen-public` system user owns `/var/lib/perlimen-public/media` (0700). The web and migration units use separate dynamic users.
 
-System Podman must already have `docker.io/library/postgres:17-alpine` (postgres UID 70). The dedicated `perlimen-public-pg` volume persists across stops. For a first installation verify the volume does not already exist. Never reuse Lite or cluster storage. PostgreSQL uses host networking with `listen_addresses=127.0.0.1` and SCRAM on TCP and Unix sockets. Do not replace this with a bridge port mapping: DNAT breaks the localhost-only systemd policy on the API and migrator.
+System Podman must already have `docker.io/library/postgres:17-alpine` (postgres UID 70). The dedicated `perlimen-public-pg` volume persists across stops. For a first installation verify the volume does not already exist. Never reuse development or retired cluster storage. PostgreSQL uses host networking with `listen_addresses=127.0.0.1` and SCRAM on TCP and Unix sockets. Do not replace this with a bridge port mapping: DNAT breaks the localhost-only systemd policy on the API and migrator.
 
 After installing the release, units and **verified production credentials**:
 

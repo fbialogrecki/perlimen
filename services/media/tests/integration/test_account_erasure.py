@@ -5,10 +5,9 @@ from unittest.mock import Mock
 from fastapi.testclient import TestClient
 from media.api.routes import _acquire_owner_write_lock
 from media.domain.models import AccountErasureTombstone, MediaAsset, MediaDerivative
-from media.main import app
-from media.storage import InMemoryObjectStorage
 from PIL import Image
 from pytest import MonkeyPatch
+from services.media.tests.app import InMemoryObjectStorage, app
 from sqlalchemy.orm import Session
 
 TOKEN_HEADERS = {"X-Threshold-Internal-Token": "test-internal-token"}
@@ -26,7 +25,7 @@ def _asset(owner_user_id: str, suffix: str) -> MediaAsset:
         id=f"asset-{suffix}",
         owner_user_id=owner_user_id,
         context="user_avatar",
-        bucket="threshold-media",
+        bucket="lite-local",
         original_key=f"assets/asset-{suffix}/original",
         content_type="image/png",
         size_bytes=10,
@@ -143,7 +142,7 @@ def test_internal_account_erasure_keeps_records_when_storage_delete_fails(
     assert session.get(AccountErasureTombstone, "user-1") is not None
 
 
-def test_tombstone_rejects_metadata_create_and_upload_without_writing_objects(
+def test_tombstone_rejects_upload_without_writing_objects(
     session: Session,
     object_storage: InMemoryObjectStorage,
 ) -> None:
@@ -151,11 +150,6 @@ def test_tombstone_rejects_metadata_create_and_upload_without_writing_objects(
     session.commit()
 
     client = TestClient(app)
-    create_response = client.post(
-        "/v1/assets",
-        headers=USER_HEADERS,
-        json={"context": "user_avatar", "content_type": "image/png", "size_bytes": 10},
-    )
     upload_response = client.post(
         "/v1/assets/upload",
         headers=USER_HEADERS,
@@ -163,10 +157,6 @@ def test_tombstone_rejects_metadata_create_and_upload_without_writing_objects(
         files={"file": ("photo.png", _png_bytes(), "image/png")},
     )
 
-    assert (create_response.status_code, create_response.json()) == (
-        409,
-        {"detail": "account media erasure has started"},
-    )
     assert (upload_response.status_code, upload_response.json()) == (
         409,
         {"detail": "account media erasure has started"},

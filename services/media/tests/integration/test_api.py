@@ -1,17 +1,20 @@
 import asyncio
+from concurrent.futures import CancelledError
 from io import BytesIO
 from pathlib import Path
+from threading import Event
 
+import httpx
 import pytest
-from botocore.exceptions import ClientError
 from fastapi.testclient import TestClient
 from media.domain.models import MediaAsset
-from media.main import app
 from media.main_dependencies import settings
-from media.storage import InMemoryObjectStorage
 from PIL import Image
+from services.media.tests.app import InMemoryObjectStorage, app
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+
+from media import images
 
 TOKEN_HEADERS = {"X-Threshold-Internal-Token": "test-internal-token"}
 USER_HEADERS = {
@@ -57,67 +60,11 @@ def multipart_body_with_context_headers(
     )
 
 
-def test_healthz() -> None:
-    client = TestClient(app)
-    response = client.get("/healthz")
-    assert response.status_code == 200
-    assert response.json() == {"status": "ok", "service": "media"}
-
-
-def test_readyz_checks_database(session: Session) -> None:
-    client = TestClient(app)
-    response = client.get("/readyz")
-    assert response.status_code == 200
-    assert response.json() == {"status": "ok", "service": "media"}
-
-
-def test_create_media_asset_metadata_uses_backend_owned_s3_keys(session: Session) -> None:
-    client = TestClient(app)
-    response = client.post(
-        "/v1/assets",
-        headers=USER_HEADERS,
-        json={
-            "context": "user_avatar",
-            "content_type": "image/png",
-            "size_bytes": 12345,
-            "checksum_sha256": "a" * 64,
-            "client_object_key": "../../evil.png",
-        },
-    )
-
-    assert response.status_code == 201
-    payload = response.json()
-    assert payload["context"] == "user_avatar"
-    assert payload["owner_user_id"] == "user-1"
-    assert payload["bucket"] == "threshold-media"
-    assert payload["original_key"].startswith(f"assets/{payload['id']}/")
-    assert payload["original_key"] == f"assets/{payload['id']}/original"
-    assert payload["derivatives"] == []
-
-
-def test_create_media_asset_rejects_missing_user_and_unknown_context(session: Session) -> None:
-    client = TestClient(app)
-
-    missing_user = client.post(
-        "/v1/assets",
-        headers=TOKEN_HEADERS,
-        json={"context": "user_avatar", "content_type": "image/png", "size_bytes": 1},
-    )
-    assert missing_user.status_code == 401
-
-    unknown_context = client.post(
-        "/v1/assets",
-        headers=USER_HEADERS,
-        json={"context": "post_photo", "content_type": "image/png", "size_bytes": 1},
-    )
-    assert unknown_context.status_code == 422
-
-
 def test_internal_token_missing_config_fails_closed(session: Session) -> None:
     client = TestClient(app)
-    settings.perlimen_internal_token = None
+    app.state.internal_token = None
 
-    response = client.get("/v1/config/storage", headers=TOKEN_HEADERS)
+    response = client.get("/internal/v1/assets/missing", headers=TOKEN_HEADERS)
 
     assert response.status_code == 503
 
@@ -139,15 +86,17 @@ def test_upload_media_asset_stores_original_and_webp_derivatives(
     assert payload["status"] == "ready"
     assert payload["original_key"] == f"assets/{payload['id']}/original"
     assert {item["variant"] for item in payload["derivatives"]} == {"post_1280", "post_480"}
-    assert ("threshold-media", payload["original_key"]) in object_storage.objects
-    assert ("threshold-media", f"assets/{payload['id']}/post_1280.webp") in object_storage.objects
+    assert ("lite-local", payload["original_key"]) in object_storage.objects
+    assert ("lite-local", f"assets/{payload['id']}/post_1280.webp") in object_storage.objects
 
-    derivative_response = client.get(
-        f"/media/assets/assets/{payload['id']}/post_1280.webp", headers=TOKEN_HEADERS
+    derivative, mime = object_storage.get_object(
+        bucket="lite-local", key=f"assets/{payload['id']}/post_1280.webp"
     )
-    assert derivative_response.status_code == 200
-    assert derivative_response.headers["content-type"] == "image/webp"
-    assert derivative_response.content.startswith(b"RIFF")
+    assert mime == "image/webp" and derivative.startswith(b"RIFF")
+    assert (
+        client.get(f"/media/assets/{payload['original_key']}", headers=TOKEN_HEADERS).status_code
+        == 404
+    )
 
 
 def test_upload_storage_failure_deletes_prior_objects_and_rolls_back_asset(
@@ -160,7 +109,7 @@ def test_upload_storage_failure_deletes_prior_objects_and_rolls_back_asset(
         nonlocal put_count
         put_count += 1
         if put_count == 2:
-            raise ClientError({"Error": {"Code": "ServiceUnavailable"}}, "PutObject")
+            raise OSError("unavailable")
         original_put(bucket=bucket, key=key, body=body, content_type=content_type)
 
     monkeypatch.setattr(object_storage, "put_object", fail_second_put)
@@ -192,13 +141,13 @@ def test_upload_cleanup_failure_does_not_mask_storage_error_or_stop_remaining_de
         nonlocal put_count
         put_count += 1
         if put_count == 2:
-            raise ClientError({"Error": {"Code": "ServiceUnavailable"}}, "PutObject")
+            raise OSError("unavailable")
         original_put(bucket=bucket, key=key, body=body, content_type=content_type)
 
     def fail_first_delete(*, bucket: str, key: str) -> None:
         delete_calls.append(key)
         if len(delete_calls) == 1:
-            raise ClientError({"Error": {"Code": "ServiceUnavailable"}}, "DeleteObject")
+            raise OSError("unavailable")
         original_delete(bucket=bucket, key=key)
 
     monkeypatch.setattr(object_storage, "put_object", fail_second_put)
@@ -264,9 +213,7 @@ def test_upload_cancellation_deletes_written_objects_and_rolls_back_asset(
 
     monkeypatch.setattr(object_storage, "put_object", cancel_second_put)
 
-    # BaseHTTPMiddleware translates a cancellation escaping the endpoint into this
-    # transport-level error; the assertions below verify the compensation still ran.
-    with pytest.raises(RuntimeError, match="No response returned"):
+    with pytest.raises(CancelledError):
         TestClient(app).post(
             "/v1/assets/upload",
             headers=USER_HEADERS,
@@ -522,37 +469,15 @@ def test_upload_rejects_decompression_bomb_pixel_count(
     assert object_storage.objects == {}
 
 
-def test_internal_asset_proxy_rejects_encoded_traversal(session: Session) -> None:
-    client = TestClient(app)
-    response = client.get("/media/assets/assets/%2e%2e/original", headers=TOKEN_HEADERS)
-
-    assert response.status_code == 404
-
-
-def test_create_media_asset_rejects_unsupported_content_type_and_size(session: Session) -> None:
-    client = TestClient(app)
-
-    unsupported_type = client.post(
-        "/v1/assets",
-        headers=USER_HEADERS,
-        json={"context": "event_poster", "content_type": "image/gif", "size_bytes": 1},
-    )
-    assert unsupported_type.status_code == 422
-
-    too_large = client.post(
-        "/v1/assets",
-        headers=USER_HEADERS,
-        json={"context": "event_poster", "content_type": "image/jpeg", "size_bytes": 10_000_001},
-    )
-    assert too_large.status_code == 422
-
-
-def test_internal_asset_metadata_returns_asset_for_validation(session: Session) -> None:
+def test_internal_asset_metadata_returns_asset_for_validation(
+    session: Session, object_storage: InMemoryObjectStorage
+) -> None:
     client = TestClient(app)
     created = client.post(
-        "/v1/assets",
+        "/v1/assets/upload",
         headers=USER_HEADERS,
-        json={"context": "user_avatar", "content_type": "image/png", "size_bytes": 123},
+        data={"context": "user_avatar"},
+        files={"file": ("photo.png", png_bytes(), "image/png")},
     )
     assert created.status_code == 201
     asset_id = created.json()["id"]
@@ -564,20 +489,43 @@ def test_internal_asset_metadata_returns_asset_for_validation(session: Session) 
     assert payload["id"] == asset_id
     assert payload["owner_user_id"] == "user-1"
     assert payload["context"] == "user_avatar"
-    assert payload["status"] == "pending_upload"
+    assert payload["status"] == "ready"
     assert "bucket" not in payload
     assert "original_key" not in payload
     assert "checksum_sha256" not in payload
     assert "derivatives" not in payload
 
 
-def test_s3_runtime_config_is_not_exposed(session: Session) -> None:
-    client = TestClient(app)
-    response = client.get("/v1/config/storage", headers=TOKEN_HEADERS)
-    assert response.status_code == 200
-    assert response.json() == {
-        "bucket": "threshold-media",
-        "region": "us-east-1",
-        "endpoint_configured": True,
-        "path_style": True,
-    }
+@pytest.mark.asyncio
+async def test_image_decode_leaves_api_responsive(
+    session: Session, object_storage: InMemoryObjectStorage, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    started = asyncio.Event()
+    release = Event()
+    loop = asyncio.get_running_loop()
+    process_image = images.process_image
+
+    def paused_decoder(path: Path, mime: str, context: str) -> images.ProcessedImage:
+        loop.call_soon_threadsafe(started.set)
+        assert release.wait(timeout=5), "decoder blocked the API loop"
+        return process_image(path, mime, context)
+
+    monkeypatch.setattr(images, "process_image", paused_decoder)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        upload = asyncio.create_task(
+            client.post(
+                "/v1/assets/upload",
+                headers=USER_HEADERS,
+                data={"context": "post_image"},
+                files={"file": ("photo.png", png_bytes(), "image/png")},
+            )
+        )
+        try:
+            await asyncio.wait_for(started.wait(), timeout=5)
+            response = await client.get("/internal/v1/assets/missing", headers=TOKEN_HEADERS)
+            assert response.status_code == 404
+        finally:
+            release.set()
+        assert (await upload).status_code == 201

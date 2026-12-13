@@ -1,10 +1,8 @@
 import pytest
 from fastapi.testclient import TestClient
-from social.api import routes
+from services.social.tests.app import app
 from social.domain import models
-from social.domain.models import Comment, Post, UserBlock
-from social.main import app
-from social.nats_server import apply_user_block_event
+from social.domain.models import Comment, Post
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -104,7 +102,7 @@ def test_erased_target_is_fenced_for_mentions_and_event_announcements(
     client = TestClient(app)
     _erase(client, "user-2")
 
-    async def resolve_erased_user(_settings: object, _handle: str) -> dict[str, str]:
+    def resolve_erased_user(_kind: str, _handle: str) -> dict[str, str]:
         return {
             "target_type": "user",
             "target_id": "user-2",
@@ -114,7 +112,7 @@ def test_erased_target_is_fenced_for_mentions_and_event_announcements(
             "recipient_user_id": "user-2",
         }
 
-    monkeypatch.setattr(routes, "resolve_profile_or_page_mention", resolve_erased_user)
+    monkeypatch.setattr(app.state.social_owner, "mention", resolve_erased_user)
 
     mention = client.post(
         "/v1/posts",
@@ -136,25 +134,3 @@ def test_erased_target_is_fenced_for_mentions_and_event_announcements(
 
     assert mention.status_code == 410
     assert announcement.status_code == 410
-
-
-@pytest.mark.parametrize("erased_user_id", ["user-1", "user-2"])
-def test_delayed_block_projection_for_erased_actor_or_target_is_dropped(
-    session: Session, erased_user_id: str
-) -> None:
-    _erase(TestClient(app), erased_user_id)
-
-    applied = apply_user_block_event(
-        session,
-        {
-            "action": "blocked",
-            "blocker_user_id": "user-1",
-            "blocked_user_id": "user-2",
-            "blocker_username": "nightcrawler",
-            "blocked_username": "warper",
-        },
-    )
-    session.commit()
-
-    assert applied is False
-    assert session.scalar(select(UserBlock)) is None

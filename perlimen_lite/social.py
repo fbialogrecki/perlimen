@@ -63,8 +63,8 @@ class LiteSocialOwner:
             with owner_session(self.users) as session:
                 receive_notification(session, notice, Response())
         except ValidationError:
-            logger.warning("invalid Lite social notification")
+            logger.warning("invalid social notification")
         except HTTPException as exc:
             # The social write is already committed; inbox delivery is non-fatal.
             if exc.status_code >= 500:
-                logger.warning("Lite social notification unavailable")
+                logger.warning("social notification unavailable")

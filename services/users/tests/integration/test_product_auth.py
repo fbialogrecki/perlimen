@@ -1,4 +1,5 @@
 from fastapi.testclient import TestClient
+from services.users.tests.app import app
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from users.auth.tokens import keyed_hash
@@ -10,7 +11,6 @@ from users.domain.models import (
     UserCredential,
     UserSession,
 )
-from users.main import app
 from users.main_dependencies import settings
 
 
@@ -404,3 +404,21 @@ def test_auth_audit_logs_hash_subjects_without_raw_email(session: Session) -> No
     assert logs
     serialized = " ".join(str(log.metadata_json) + " " + str(log.subject_hash) for log in logs)
     assert "audit@example.test" not in serialized
+
+
+def test_login_rate_limit_checks_normalized_subject_and_ip_atomically(session: Session) -> None:
+    settings.auth_rate_limit_count = 1
+    client = TestClient(app)
+
+    def login(subject: str, ip: str) -> int:
+        return client.post(
+            "/v1/auth/login",
+            headers={"X-Forwarded-For": ip},
+            json={"email_or_username": subject, "password": "StrongPass123!"},
+        ).status_code
+
+    assert login("user@example.test", "192.0.2.1") == 401
+    assert login("USER@example.test", "192.0.2.2") == 429
+    assert login("other@example.test", "192.0.2.2") == 401
+    assert login("third@example.test", "192.0.2.1") == 429
+    assert login("third@example.test", "192.0.2.3") == 401

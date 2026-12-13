@@ -1,53 +1,26 @@
 from fastapi.testclient import TestClient
+from services.users.tests.app import app
 from sqlalchemy.orm import Session
 from users.domain.models import ApplicationUser, Page, PageMembership, PageMembershipRole
-from users.main import app
 
 TOKEN_HEADERS = {"X-Threshold-Internal-Token": "test-internal-token"}
 
 
-def test_healthz() -> None:
-    client = TestClient(app)
-    response = client.get("/healthz")
-    assert response.status_code == 200
-    assert response.json() == {"status": "ok", "service": "users"}
-
-
-def test_readyz_checks_database(session: Session) -> None:
-    client = TestClient(app)
-    response = client.get("/readyz")
-    assert response.status_code == 200
-    assert response.json() == {"status": "ok", "service": "users"}
-
-
-def test_current_profile_create_on_first_login(session: Session) -> None:
-    client = TestClient(app)
+def register(client: TestClient) -> str:
     response = client.post(
-        "/internal/v1/current-profile",
-        headers=TOKEN_HEADERS,
-        json={
-            "authentik_subject": "ak-subject-1",
-            "email": "person@example.test",
-            "username": "person",
-        },
+        "/v1/auth/register",
+        json={"email": "person@example.test", "username": "person", "password": "StrongPass123!"},
     )
-
-    assert response.status_code == 200
+    assert response.status_code == 201
     body = response.json()
-    assert body["user"]["authentik_subject"] == "ak-subject-1"
-    assert body["user"]["email"] == "person@example.test"
     assert body["consumer_profile"]["display_name"] == "person"
     assert body["onboarding_preferences"]["city"] is None
+    return body["user"]["id"]
 
 
 def test_onboarding_preferences_update(session: Session) -> None:
     client = TestClient(app)
-    profile_response = client.post(
-        "/internal/v1/current-profile",
-        headers=TOKEN_HEADERS,
-        json={"authentik_subject": "ak-subject-2", "username": "another"},
-    )
-    user_id = profile_response.json()["user"]["id"]
+    user_id = register(client)
 
     response = client.put(
         f"/internal/v1/users/{user_id}/onboarding-preferences",
@@ -64,12 +37,7 @@ def test_onboarding_preferences_update(session: Session) -> None:
 
 def test_onboarding_preferences_ignore_deprecated_skip(session: Session) -> None:
     client = TestClient(app)
-    profile_response = client.post(
-        "/internal/v1/current-profile",
-        headers=TOKEN_HEADERS,
-        json={"authentik_subject": "ak-subject-skip", "username": "skipme"},
-    )
-    user_id = profile_response.json()["user"]["id"]
+    user_id = register(client)
 
     response = client.put(
         f"/internal/v1/users/{user_id}/onboarding-preferences",

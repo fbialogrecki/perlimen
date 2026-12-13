@@ -6,7 +6,7 @@ export const dynamic = "force-dynamic"
 
 /**
  * Returns the current product-auth profile by proxying `users /v1/auth/me`
- * with the forwarded session cookie. No Authentik, no bearer tokens.
+ * with the forwarded session cookie.
  */
 export async function GET() {
   if (!process.env.USERS_SERVICE_URL) {

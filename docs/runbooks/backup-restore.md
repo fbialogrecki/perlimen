@@ -1,134 +1,87 @@
-# Backup And Restore
+# Public monolith backup and recovery
 
-A backup is not trusted until a restore from it has succeeded. The public monolith has a dedicated job, separate from the two legacy layers:
+The NUC writes PostgreSQL and media together to the dedicated, root-only Borg 1 repository
+`/mnt/backup/borg/perlimen-public`. It is **unencrypted and local**. Physical disk access
+allows reading the contents. Losing the NUC and this disk together loses the backups.
+Keep separate BWS recovery access. The archive contains no deployment credentials.
 
-1. **CNPG object-store backups** inside the cluster: continuous WAL archiving plus a daily base backup per database.
-2. **Host Borg backups** on the server: logical dumps, Kubernetes/Helm exports, home directory, and a weekly system tar.
-
-## Public monolith on the NUC
-
-`perlimen-public-backup.timer` runs daily at 03:15 host time with catch-up after downtime. The separate root-owned, mode 0700 Borg 1 repository `/mnt/backup/borg/perlimen-public` is **unencrypted** on the local backup disk. Anyone with physical disk access can read it. There is no off-site copy. Successful runs retain `public-*` archives within 14 days and compact this repository only. Failures retry after five minutes, at most three starts per hour.
-
-`ops/public_backup.py` exports a read-only PostgreSQL snapshot for `pg_dump`, takes a Btrfs reflink copy of private media, and rejects a different file set or size from that snapshot. Blobs are immutable. Writers stay online. The archive contains `database.dump`, `media/` and `release`, not deployment credentials or cluster data. Keep BWS recovery access separately.
+## Check the latest backup
 
 ```bash
-# Only on initial provisioning, after verifying the mounted backup disk and an absent target:
-sudo borg init --encryption=none /mnt/backup/borg/perlimen-public
-# Install updates from the repository root:
-sudo install -m 0644 ops/public_backup.py /usr/local/libexec/perlimen-public-backup.py
-sudo install -m 0644 ops/systemd/perlimen-public-backup.* /etc/systemd/system/
+systemctl list-timers perlimen-public-backup.timer
+sudo systemctl show perlimen-public-backup.service -p Result -p ExecMainExitTimestamp
+sudo /usr/bin/python3 -I -B /usr/local/libexec/perlimen-public-backup.py --age
+sudo /usr/bin/python3 -I -B /usr/local/libexec/perlimen-public-backup.py --verify
+```
+
+`--age` rejects missing or incomplete archive names, future dates and backups older than
+30 hours. Also check the last service result. A new archive can exist even if its drill
+failed. `--verify` repeats the age check, verifies Borg data and restores the latest
+archive without reading live PostgreSQL, loading production credentials or pruning.
+
+The drill uses the local PostgreSQL 17 Alpine image with no pulls, networking, host
+mounts or port bindings. A non-root PostgreSQL process listens only on a private Unix
+socket. Login roles have no passwords. The container has a read-only root and a
+512 MiB tmpfs, and expires after 15 minutes even if interrupted. Database dumps and
+individual blobs are limited to 512 MiB each. Anonymous files in `/run` hold the dump
+and at most one blob. Review capacity before raising limits. A failed drill stops
+retention cleanup and requires investigation.
+
+The drill checks the release marker, four schemas, migration versions, table counts,
+ownership, runtime access and media names, permissions and sizes against the restored
+database. New backups include a `ledger.json` recorded in the same PostgreSQL snapshot.
+Older archives still get the checks above but lack a source ledger for comparison.
+An archive with zero media files cannot demonstrate recovery of nonempty media.
+
+## Install reviewed updates
+
+The backup service runs trusted system Python independently of application releases.
+On Fedora install `python3-psycopg3`, `libpq`, Borg 1 and Podman. Check the backup mount,
+root ownership and mode 0700 on the repository. Only during initial provisioning of an
+absent target, create it with `sudo borg init --encryption=none /mnt/backup/borg/perlimen-public`.
+Keep the local image aligned with the database unit. Install from a reviewed checkout.
+
+```bash
+sudo /usr/bin/python3 -I -B -c 'import psycopg'
+sudo podman image exists docker.io/library/postgres:17-alpine
+sudo install -o root -g root -m 0644 ops/public_backup.py /usr/local/libexec/perlimen-public-backup.py
+sudo install -o root -g root -m 0644 ops/systemd/perlimen-public-backup.* /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl start perlimen-public-backup.service
 sudo systemctl enable --now perlimen-public-backup.timer
-sudo borg list /mnt/backup/borg/perlimen-public
-sudo borg check --verify-data /mnt/backup/borg/perlimen-public
 ```
 
-Restore a trusted archive with `borg extract` in a new private directory as root. Use a disposable PostgreSQL 17 instance with `lite_bootstrap`, the eight `lite_{users,social,events,media}_{migration,runtime}` logins and no `perlimen_lite` database. Run `pg_restore --exit-on-error --create -U lite_bootstrap -d postgres database.dump` **only against that isolated target**. Check owners, all four Alembic heads and the media inventory. Restore the matching media directory with owner `perlimen-public`, mode 0700 and files 0600. Before a live recovery, reconcile erasures since the archive, use the matching code and secrets and get explicit approval. Never restore over running services.
+The existing timer runs at 03:15 local time with catch-up after downtime. The job
+exports a read-only PostgreSQL snapshot for `pg_dump`, reflinks immutable media with
+Btrfs and checks the inventory. Writes continue. A changed release or inconsistent
+file set fails the capture. Successful restore verification precedes pruning and
+compaction. Only `public-*` in this repository has the 14-day retention policy.
+Failures retry after five minutes, limited to three starts per hour.
 
-## CNPG Object-Store Backups
+## Recovery
 
-Each service cluster (`users-postgres`, `social-postgres`, `events-postgres`, `media-postgres`) archives WAL and takes a daily `ScheduledBackup` through the Barman Cloud plugin to `s3://threshold-cnpg-backups/<cluster>` on SeaweedFS. Retention is 14 days (`retentionPolicy` on each `ObjectStore`). All four use the shared `cnpg-backup` S3 identity from OpenBao `threshold/cnpg/users-postgres/s3`.
+Obtain explicit approval before a live recovery. Keep existing data intact and restore
+a trusted archive to a new private location. Check the chosen archive with Borg and
+use `borg extract` as root inside a new mode-0700 directory. Recover the exact revision
+from `release` and matching [credentials](public-credentials.md). Create an isolated,
+empty PostgreSQL 17 instance with `lite_bootstrap`, the eight
+`lite_{users,social,events,media}_{migration,runtime}` login roles and no
+`perlimen_lite` database. Run
+`pg_restore --exit-on-error --create -U lite_bootstrap -d postgres database.dump`
+only against that isolated target. Verify all four Alembic heads, ownership and ACLs.
+Restore the paired `media/` with owner `perlimen-public`, directory mode 0700 and file
+mode 0600. Reconcile erasures since the snapshot before resuming service. Verify the
+candidate with matching code, readiness checks and media reads before switching over.
+Never restore over a running database or mix media and database snapshots.
 
-Manifests: `infra/kustomize/base/<service>/postgres-backup-objectstore.yaml`, `postgres-scheduled-backup.yaml`, `cnpg-backup-s3-external-secret.yaml`.
+## Separate host backups
 
-Check the latest backups:
-
-```bash
-kubectl -n threshold get backups.postgresql.cnpg.io --sort-by=.metadata.creationTimestamp | tail
-kubectl -n threshold get scheduledbackups.postgresql.cnpg.io
-```
-
-### Restore gate
-
-`ops/cnpg-restore-gate.sh` takes an on-demand plugin backup of a cluster, restores it into a throwaway cluster, runs SQL sanity checks (Alembic marker present, at least one table), and deletes the throwaway cluster and its PVCs. It defaults to `users-postgres`; other clusters use overrides:
-
-```bash
-SOURCE_CLUSTER=social-postgres \
-RESTORE_CLUSTER=social-postgres-restore-drill \
-DATABASE=threshold_social \
-S3_SECRET=social-postgres-backup-s3 \
-BARMAN_OBJECT_STORE=social-postgres-backup-store \
-ops/cnpg-restore-gate.sh
-```
-
-Set `KEEP_RESTORE_DRILL=true` to keep the restored cluster for inspection; delete it afterwards. The gate writes to the cluster, so run it only for backup or data work, not as a routine check.
-
-## Host Borg Backups
-
-The Borg repository is on a separate local disk, `/mnt/backup/borg/nuc`. Settings (`BACKUP_ROOT`, `BORG_REPO`, `HOST_LABEL`, `LOG_DIR`, `STAGING_BASE`) are in `~/.config/nuc-backup/config.env`, which is not in the repository.
-
-Scripts are in `ops/backup/`; the restore gate is `ops/cnpg-restore-gate.sh`. Cron runs copies in `~/bin`, never the checkout. Install or update them with:
-
-```bash
-task ops:backup:install
-```
-
-Re-run it after every change to `ops/backup/` or `ops/cnpg-restore-gate.sh`. It shows a diff for each replaced file.
-
-| Script | Runs | Contents |
-|---|---|---|
-| `nuc-backup-daily.sh` | Mon–Sat 05:17, user crontab | Kubernetes/Helm exports, `pg_dump -Fc` of every CNPG database, home directory |
-| `nuc-backup-weekly.sh` | Sun 05:37, root crontab | The same, plus a tar of `/etc`, `/boot`, k3s server state and storage, and SeaweedFS data |
-| `threshold-cnpg-restore-gate-weekly.sh` | Sun 04:20, user crontab | Runs `~/bin/cnpg-restore-gate.sh` for `users-postgres` under a lock |
-| `nuc-backup-restore-test.sh` | by hand | Restores database dumps from Borg into a throwaway container |
-| `nuc-backup-lib.sh` | sourced | Shared functions |
-
-Crontab entries. User crontab (`crontab -e`):
-
-```cron
-17 5 * * 1-6 ~/bin/nuc-backup-daily.sh >> ~/.local/state/nuc-backup/daily.log 2>&1
-20 4 * * 0 ~/bin/threshold-cnpg-restore-gate-weekly.sh
-```
-
-Root crontab (`sudo crontab -e`). `~` would point at root's home here, so use the maintainer's absolute home path:
-
-```cron
-37 5 * * 0 /home/<user>/bin/nuc-backup-weekly.sh >> /home/<user>/.local/state/nuc-backup/weekly.log 2>&1
-```
-
-Behaviour worth knowing:
-
-- The scripts set `PATH` and `KUBECONFIG` themselves; cron's `PATH` has no `/usr/local/bin`, and the root job has no kubeconfig of its own.
-- Any failed step (empty export, failed `pg_dump`, Borg error) marks the run failed. The run still finishes and prunes, then exits 1 with `finished WITH ERRORS` at the end of the log. Borg warnings (exit 1) do not fail the run.
-- Weekly runs as root, then hands repository files back to the maintainer's user so daily runs and `borg list` work without sudo.
-- Harbor registry and Trivy data are excluded from the weekly tar; images are rebuilt from CI.
-- Prune keeps 7 daily, 4 weekly and 6 monthly archives per family (`home`, `k8s`, `system-k3s`, `warnings`).
-
-Logs: `~/.local/state/nuc-backup/` and `~/.local/state/threshold-cnpg-restore-gate/`.
-
-## Checking That Backups Restore
-
-```bash
-~/bin/nuc-backup-restore-test.sh            # newest *-k8s-* archive
-~/bin/nuc-backup-restore-test.sh <archive>  # a specific archive
-borg list /mnt/backup/borg/nuc | tail
-```
-
-The restore test extracts every `*.dump` from the archive, restores each into a throwaway Postgres container (podman, no cluster access), and prints table and row counts. It exits 1 if any restore fails.
-
-## Restoring A Database From A Borg Dump
-
-Use this when the object-store backups are unusable. Restore into a new database first, verify, then switch.
-
-```bash
-cd "$(mktemp -d)"
-borg extract /mnt/backup/borg/nuc::<archive> --pattern '+**/postgres/*.dump' --pattern '-**'
-dump=$(find . -name 'threshold__users-postgres__threshold_users.dump')
-
-kubectl -n threshold exec users-postgres-1 -c postgres -- createdb threshold_users_restore
-kubectl -n threshold exec -i users-postgres-1 -c postgres -- \
-  pg_restore --no-owner -d threshold_users_restore < "$dump"
-kubectl -n threshold exec users-postgres-1 -c postgres -- \
-  psql -d threshold_users_restore -Atc 'select version_num from alembic_version'
-```
-
-Compare row counts with the live database, then decide how to switch (rename databases during a maintenance window, or restore over the original with `pg_restore --clean --if-exists`). Drop the scratch database when done.
-
-## Known Gaps
-
-- No off-host copy. The server and the backup disk can be lost together.
-- The Borg repository is unencrypted, like the source disk. Encrypt it when an off-host copy is added.
-- OpenBao's file backend is copied live in the weekly tar, not from a snapshot. No OpenBao restore drill has been run.
-- No drill has rebuilt a fresh cluster from `infra/` plus restored OpenBao state.
-- Backup retention (Borg monthly copies for about 6 months) does not match the 30-day retention assumed by the account-erasure notes. Unresolved.
+The legacy host Borg repository `/mnt/backup/borg/nuc` has independent retention
+(7 daily, 4 weekly, 6 monthly per family). The user cron runs
+`~/bin/nuc-backup-daily.sh` Monday through Saturday at 05:17. The root
+`nuc-backup-weekly.timer` runs the weekly host job on Sundays at 05:37. Inspect
+`systemctl cat nuc-backup-weekly.service` for the installed path and
+`~/.local/state/nuc-backup/` for logs. Keep old archives for historical recovery.
+The retired cluster restore gate stays disabled. Host archives may retain older
+cluster data beyond the public repository's retention period. They do not prove
+recovery of the public monolith.

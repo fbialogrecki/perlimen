@@ -14,15 +14,13 @@ from events.domain.models import (
     EventGuestQuota,
     GuestlistEntryStatus,
 )
-from events.main import app
 from events.main_dependencies import settings
 from fastapi.testclient import TestClient
+from services.events.tests.app import app, event_owner
 from sqlalchemy import event as sqlalchemy_event
 from sqlalchemy import select, update
 from sqlalchemy.engine import Connection
 from sqlalchemy.orm import Session
-
-from events import social_client, users_client
 
 TOKEN_HEADERS = {"X-Threshold-Internal-Token": "test-internal-token"}
 USER_HEADERS = {
@@ -53,19 +51,6 @@ EVENT_PAYLOAD = {
 }
 
 
-def test_healthz() -> None:
-    client = TestClient(app)
-    response = client.get("/healthz")
-    assert response.status_code == 200
-    assert response.json() == {"status": "ok", "service": "events"}
-
-
-def test_readyz_checks_database(session: Session) -> None:
-    client = TestClient(app)
-    response = client.get("/readyz")
-    assert response.status_code == 200
-
-
 def test_create_event_happy_path(session: Session) -> None:
     client = TestClient(app)
     response = client.post("/v1/events", headers=USER_HEADERS, json=EVENT_PAYLOAD)
@@ -90,7 +75,7 @@ def test_create_event_crossposts_once_to_official_city_group(
     client = TestClient(app)
     announcements: list[dict[str, str]] = []
 
-    def _announce_event_city_group(_settings: object, event: Event) -> bool:
+    def _announce_event_city_group(event: Event) -> bool:
         announcements.append(
             {
                 "event_id": event.id,
@@ -103,7 +88,7 @@ def test_create_event_crossposts_once_to_official_city_group(
         )
         return True
 
-    monkeypatch.setattr(social_client, "announce_event", _announce_event_city_group)
+    monkeypatch.setattr(event_owner, "announce_event", _announce_event_city_group)
 
     create_response = client.post("/v1/events", headers=USER_HEADERS, json=EVENT_PAYLOAD)
     update_response = client.patch(
@@ -133,10 +118,10 @@ def test_create_event_crossposts_once_to_official_city_group(
 def test_create_event_succeeds_when_city_crosspost_has_no_group(
     session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def _missing_group(_settings: object, _event: Event) -> bool:
+    def _missing_group(_event: Event) -> bool:
         return False
 
-    monkeypatch.setattr(social_client, "announce_event", _missing_group)
+    monkeypatch.setattr(event_owner, "announce_event", _missing_group)
     response = TestClient(app).post("/v1/events", headers=USER_HEADERS, json=EVENT_PAYLOAD)
 
     assert response.status_code == 201
@@ -148,7 +133,7 @@ def test_create_event_accepts_linked_artist_lineup_and_filters_by_artist(
 ) -> None:
     client = TestClient(app)
 
-    def _get_artist_ref(_settings: object, artist_user_id: str) -> dict[str, str] | None:
+    def _get_artist_ref(artist_user_id: str) -> dict[str, str] | None:
         if artist_user_id != "artist-user-1":
             return None
         return {
@@ -158,14 +143,12 @@ def test_create_event_accepts_linked_artist_lineup_and_filters_by_artist(
             "target_url": "/u/djlinked",
         }
 
-    monkeypatch.setattr(users_client, "get_artist_ref", _get_artist_ref)
+    monkeypatch.setattr(event_owner, "get_artist_ref", _get_artist_ref)
     monkeypatch.setattr(
-        users_client,
+        event_owner,
         "get_artist_refs",
-        lambda settings, ids: {
-            artist_id: ref
-            for artist_id in ids
-            if (ref := _get_artist_ref(settings, artist_id)) is not None
+        lambda ids: {
+            artist_id: ref for artist_id in ids if (ref := _get_artist_ref(artist_id)) is not None
         },
     )
     response = client.post(
@@ -201,14 +184,14 @@ def test_create_event_rejects_unknown_lineup_artist(
     batch_calls: list[list[str]] = []
     single_calls: list[str] = []
     monkeypatch.setattr(
-        users_client,
+        event_owner,
         "get_artist_refs",
-        lambda _settings, ids: batch_calls.append(ids) or {},
+        lambda ids: batch_calls.append(ids) or {},
     )
     monkeypatch.setattr(
-        users_client,
+        event_owner,
         "get_artist_ref",
-        lambda _settings, artist_id: single_calls.append(artist_id),
+        lambda artist_id: single_calls.append(artist_id),
     )
 
     response = client.post(
@@ -234,7 +217,7 @@ def test_create_and_update_event_batch_validate_100_linked_lineup_entries(
     batch_calls: list[list[str]] = []
     single_calls: list[str] = []
 
-    def get_artist_refs(_settings: object, artist_ids: list[str]) -> dict[str, dict[str, str]]:
+    def get_artist_refs(artist_ids: list[str]) -> dict[str, dict[str, str]]:
         batch_calls.append(artist_ids)
         return {
             artist_id: {
@@ -248,11 +231,11 @@ def test_create_and_update_event_batch_validate_100_linked_lineup_entries(
             for artist_id in artist_ids
         }
 
-    monkeypatch.setattr(users_client, "get_artist_refs", get_artist_refs)
+    monkeypatch.setattr(event_owner, "get_artist_refs", get_artist_refs)
     monkeypatch.setattr(
-        users_client,
+        event_owner,
         "get_artist_ref",
-        lambda _settings, artist_id: single_calls.append(artist_id),
+        lambda artist_id: single_calls.append(artist_id),
     )
     name_only = [{"name": "Unlinked Artist"}]
     name_only_response = client.post(
@@ -385,11 +368,11 @@ def test_page_editor_can_create_public_event_update_and_notify_followers(
     client = TestClient(app)
     notifications: list[dict[str, object]] = []
 
-    def _notify_user(_settings: object, **payload: object) -> bool:
+    def _notify_user(**payload: object) -> bool:
         notifications.append(payload)
         return True
 
-    monkeypatch.setattr(users_client, "notify_user", _notify_user)
+    monkeypatch.setattr(event_owner, "notify_user", _notify_user)
     follow = client.post("/v1/events/warehouse-signal/follow", headers=USER_2_HEADERS)
     assert follow.status_code == 200
 
@@ -435,10 +418,10 @@ def test_event_update_writes_require_page_role_and_safe_body(
 ) -> None:
     client = TestClient(app)
 
-    def _no_role(_settings: object, _page_id: str, _user_id: str) -> str | None:
+    def _no_role(_page_id: str, _user_id: str) -> str | None:
         return None
 
-    monkeypatch.setattr(users_client, "check_page_role", _no_role)
+    monkeypatch.setattr(event_owner, "check_page_role", _no_role)
     forbidden = client.post(
         "/v1/events/warehouse-signal/updates",
         headers=USER_HEADERS,
@@ -446,7 +429,7 @@ def test_event_update_writes_require_page_role_and_safe_body(
     )
     assert forbidden.status_code == 403
 
-    monkeypatch.setattr(users_client, "check_page_role", lambda *_args: "admin")
+    monkeypatch.setattr(event_owner, "check_page_role", lambda *_args: "admin")
     blank = client.post(
         "/v1/events/warehouse-signal/updates",
         headers=USER_HEADERS,
@@ -539,14 +522,14 @@ def test_event_batch_preserves_order_with_one_query_and_no_artist_lookups(
 ) -> None:
     artist_calls: list[tuple[str, object]] = []
     monkeypatch.setattr(
-        users_client,
+        event_owner,
         "get_artist_ref",
-        lambda _settings, artist_id: artist_calls.append(("single", artist_id)),
+        lambda artist_id: artist_calls.append(("single", artist_id)),
     )
     monkeypatch.setattr(
-        users_client,
+        event_owner,
         "get_artist_refs",
-        lambda _settings, artist_ids: artist_calls.append(("batch", artist_ids)),
+        lambda artist_ids: artist_calls.append(("batch", artist_ids)),
     )
     lineup = [
         {
@@ -757,10 +740,10 @@ def test_legacy_secret_location_row_redacts_exact_location(session: Session) -> 
 
 
 def test_create_event_without_page_role(session: Session, monkeypatch: pytest.MonkeyPatch) -> None:
-    def _no_role(_settings: object, _page_id: str, _user_id: str) -> str | None:
+    def _no_role(_page_id: str, _user_id: str) -> str | None:
         return None
 
-    monkeypatch.setattr(users_client, "check_page_role", _no_role)
+    monkeypatch.setattr(event_owner, "check_page_role", _no_role)
     client = TestClient(app)
     response = client.post("/v1/events", headers=USER_HEADERS, json=EVENT_PAYLOAD)
     assert response.status_code == 403
@@ -929,7 +912,7 @@ def test_list_events_can_filter_upcoming_by_linked_artist_profile_id(
     linked_artist_id = "11111111-1111-1111-1111-111111111111"
     other_artist_id = "22222222-2222-2222-2222-222222222222"
 
-    def _get_artist_ref(_settings: object, artist_id: str) -> dict[str, str] | None:
+    def _get_artist_ref(artist_id: str) -> dict[str, str] | None:
         if artist_id == linked_artist_id:
             return {
                 "artist_profile_id": artist_id,
@@ -939,14 +922,12 @@ def test_list_events_can_filter_upcoming_by_linked_artist_profile_id(
             }
         return None
 
-    monkeypatch.setattr(users_client, "get_artist_ref", _get_artist_ref)
+    monkeypatch.setattr(event_owner, "get_artist_ref", _get_artist_ref)
     monkeypatch.setattr(
-        users_client,
+        event_owner,
         "get_artist_refs",
-        lambda settings, ids: {
-            artist_id: ref
-            for artist_id in ids
-            if (ref := _get_artist_ref(settings, artist_id)) is not None
+        lambda ids: {
+            artist_id: ref for artist_id in ids if (ref := _get_artist_ref(artist_id)) is not None
         },
     )
     client.post(
@@ -983,7 +964,7 @@ def test_lineup_keeps_display_name_fallback_with_artist_profile_id(
     client = TestClient(app)
     artist_profile_id = "11111111-1111-1111-1111-111111111111"
 
-    def _get_artist_ref(_settings: object, artist_id: str) -> dict[str, str] | None:
+    def _get_artist_ref(artist_id: str) -> dict[str, str] | None:
         return {
             "artist_profile_id": artist_id,
             "username": "aliasartist",
@@ -991,13 +972,11 @@ def test_lineup_keeps_display_name_fallback_with_artist_profile_id(
             "target_url": "/u/aliasartist",
         }
 
-    monkeypatch.setattr(users_client, "get_artist_ref", _get_artist_ref)
+    monkeypatch.setattr(event_owner, "get_artist_ref", _get_artist_ref)
     monkeypatch.setattr(
-        users_client,
+        event_owner,
         "get_artist_refs",
-        lambda settings, ids: {
-            artist_id: _get_artist_ref(settings, artist_id) for artist_id in ids
-        },
+        lambda ids: {artist_id: _get_artist_ref(artist_id) for artist_id in ids},
     )
 
     response = client.post(
@@ -1151,10 +1130,10 @@ def test_update_event_partial(session: Session) -> None:
 
 
 def test_update_event_without_role(session: Session, monkeypatch: pytest.MonkeyPatch) -> None:
-    def _no_role(_settings: object, _page_id: str, _user_id: str) -> str | None:
+    def _no_role(_page_id: str, _user_id: str) -> str | None:
         return None
 
-    monkeypatch.setattr(users_client, "check_page_role", _no_role)
+    monkeypatch.setattr(event_owner, "check_page_role", _no_role)
     client = TestClient(app)
     response = client.patch(
         "/v1/events/warehouse-signal",
@@ -1191,9 +1170,9 @@ def test_organizer_manages_private_guestlist_and_notifies_guest(
     client = TestClient(app)
     notifications: list[dict[str, object]] = []
     monkeypatch.setattr(
-        users_client,
+        event_owner,
         "notify_user",
-        lambda _settings, **payload: notifications.append(payload) or True,
+        lambda **payload: notifications.append(payload) or True,
     )
 
     response = client.post(
@@ -1233,7 +1212,7 @@ def test_dj_guest_quota_enforced_by_linked_artist_owner(
     client = TestClient(app)
     artist_profile_id = "11111111-1111-1111-1111-111111111111"
 
-    def get_artist(_settings: object, artist_id: str) -> dict[str, str]:
+    def get_artist(artist_id: str) -> dict[str, str]:
         return {
             "artist_profile_id": artist_id,
             "username": "djquota",
@@ -1242,13 +1221,11 @@ def test_dj_guest_quota_enforced_by_linked_artist_owner(
             "owner_user_id": "dj-user-1",
         }
 
-    monkeypatch.setattr(users_client, "get_artist_ref", get_artist)
+    monkeypatch.setattr(event_owner, "get_artist_ref", get_artist)
     monkeypatch.setattr(
-        users_client,
+        event_owner,
         "get_artist_refs",
-        lambda settings, artist_ids: {
-            artist_id: get_artist(settings, artist_id) for artist_id in artist_ids
-        },
+        lambda artist_ids: {artist_id: get_artist(artist_id) for artist_id in artist_ids},
     )
     create = client.post(
         "/v1/events",
@@ -1294,9 +1271,9 @@ def test_manager_cannot_assign_quota_to_unlisted_artist(
 ) -> None:
     artist_calls: list[str] = []
     monkeypatch.setattr(
-        users_client,
+        event_owner,
         "get_artist_ref",
-        lambda _settings, artist_id: artist_calls.append(artist_id),
+        lambda artist_id: artist_calls.append(artist_id),
     )
 
     response = TestClient(app).put(
@@ -1321,7 +1298,7 @@ def test_removed_lineup_artist_cannot_use_existing_quota(
     session.commit()
     artist_calls: list[str] = []
 
-    def get_artist(_settings: object, artist_id: str) -> dict[str, str]:
+    def get_artist(artist_id: str) -> dict[str, str]:
         artist_calls.append(artist_id)
         return {
             "artist_profile_id": artist_id,
@@ -1331,7 +1308,7 @@ def test_removed_lineup_artist_cannot_use_existing_quota(
             "target_url": "/u/removedartist",
         }
 
-    monkeypatch.setattr(users_client, "get_artist_ref", get_artist)
+    monkeypatch.setattr(event_owner, "get_artist_ref", get_artist)
     client = TestClient(app)
     quota = client.put(
         f"/v1/events/warehouse-signal/guestlist/quotas/{artist_profile_id}",
@@ -1366,7 +1343,7 @@ def test_check_in_token_is_opaque_short_lived_and_one_time(
     session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     client = TestClient(app)
-    monkeypatch.setattr(users_client, "notify_user", lambda *_args, **_kwargs: True)
+    monkeypatch.setattr(event_owner, "notify_user", lambda *_args, **_kwargs: True)
     add = client.post(
         "/v1/events/warehouse-signal/guestlist",
         headers=USER_HEADERS,
@@ -1424,7 +1401,7 @@ def test_check_in_token_is_opaque_short_lived_and_one_time(
 def test_remove_and_readd_keeps_old_check_in_token_revoked(
     session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(users_client, "notify_user", lambda *_args, **_kwargs: True)
+    monkeypatch.setattr(event_owner, "notify_user", lambda *_args, **_kwargs: True)
     client = TestClient(app)
     assert (
         client.post(
@@ -1483,7 +1460,7 @@ def test_remove_and_readd_keeps_old_check_in_token_revoked(
 def test_check_in_claim_conditionally_updates_only_issued_token(
     session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(users_client, "notify_user", lambda *_args, **_kwargs: True)
+    monkeypatch.setattr(event_owner, "notify_user", lambda *_args, **_kwargs: True)
     client = TestClient(app)
     client.post(
         "/v1/events/warehouse-signal/guestlist",
@@ -1532,7 +1509,7 @@ def test_check_in_claim_conditionally_updates_only_issued_token(
 def test_check_in_atomic_claim_loser_stops_before_check_in_and_audit(
     session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(users_client, "notify_user", lambda *_args, **_kwargs: True)
+    monkeypatch.setattr(event_owner, "notify_user", lambda *_args, **_kwargs: True)
     client = TestClient(app)
     added = client.post(
         "/v1/events/warehouse-signal/guestlist",
@@ -1579,9 +1556,9 @@ def test_organizer_adds_guest_and_guest_mints_one_time_check_in_token(
     client = TestClient(app)
     notifications: list[dict[str, object]] = []
     monkeypatch.setattr(
-        users_client,
+        event_owner,
         "notify_user",
-        lambda _settings, **payload: notifications.append(payload) or True,
+        lambda **payload: notifications.append(payload) or True,
     )
 
     added = client.post(
@@ -1625,7 +1602,7 @@ def test_dj_guest_quota_enforced_and_artist_owner_checked(
     client = TestClient(app)
     artist_profile_id = "artist-profile-1"
 
-    def _get_artist_ref(_settings: object, artist_id: str) -> dict[str, str] | None:
+    def _get_artist_ref(artist_id: str) -> dict[str, str] | None:
         if artist_id != artist_profile_id:
             return None
         return {
@@ -1636,7 +1613,7 @@ def test_dj_guest_quota_enforced_and_artist_owner_checked(
             "target_url": "/u/warper",
         }
 
-    monkeypatch.setattr(users_client, "get_artist_ref", _get_artist_ref)
+    monkeypatch.setattr(event_owner, "get_artist_ref", _get_artist_ref)
     event = session.scalar(select(Event).where(Event.slug == "warehouse-signal"))
     assert event is not None
     event.lineup = [{"name": "Warper", "artist_profile_id": artist_profile_id}]
@@ -1723,7 +1700,7 @@ def test_removed_guest_cannot_mint_token_and_check_in_requires_page_role(
         "/v1/events/warehouse-signal/guestlist/me/qr-token",
         headers={**TOKEN_HEADERS, "X-Threshold-User-Id": "guest-door"},
     )
-    monkeypatch.setattr(users_client, "check_page_role", lambda *_args: None)
+    monkeypatch.setattr(event_owner, "check_page_role", lambda *_args: None)
     forbidden = client.post(
         "/v1/events/warehouse-signal/check-in",
         headers=USER_HEADERS,
@@ -1749,7 +1726,7 @@ def test_viewer_context_and_guestlist_require_authenticated_user(session: Sessio
 def test_ordinary_viewer_has_no_privileged_event_capabilities(
     session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(users_client, "check_page_role", lambda *_args: None)
+    monkeypatch.setattr(event_owner, "check_page_role", lambda *_args: None)
 
     response = TestClient(app).get(
         "/v1/events/warehouse-signal/viewer-context",
@@ -1798,7 +1775,7 @@ def test_viewer_context_returns_only_active_guest_access(
         ]
     )
     session.commit()
-    monkeypatch.setattr(users_client, "check_page_role", lambda *_args: None)
+    monkeypatch.setattr(event_owner, "check_page_role", lambda *_args: None)
     client = TestClient(app)
 
     active = client.get(
@@ -1829,7 +1806,7 @@ def test_viewer_context_returns_only_active_guest_access(
 def test_event_manager_roles_receive_manager_capabilities(
     session: Session, monkeypatch: pytest.MonkeyPatch, role: str
 ) -> None:
-    monkeypatch.setattr(users_client, "check_page_role", lambda *_args: role)
+    monkeypatch.setattr(event_owner, "check_page_role", lambda *_args: role)
 
     response = TestClient(app).get(
         "/v1/events/warehouse-signal/viewer-context", headers=USER_HEADERS
@@ -1877,10 +1854,10 @@ def test_lineup_owner_context_dedupes_lookups_and_batches_quota_counts(
     artist_calls: list[list[str]] = []
     single_artist_calls: list[str] = []
 
-    def check_role(_settings: object, page_id: str, user_id: str) -> None:
+    def check_role(page_id: str, user_id: str) -> None:
         role_calls.append((page_id, user_id))
 
-    def get_artists(_settings: object, artist_ids: list[str]) -> dict[str, dict[str, str]]:
+    def get_artists(artist_ids: list[str]) -> dict[str, dict[str, str]]:
         artist_calls.append(artist_ids)
         return {
             artist_id: {
@@ -1893,12 +1870,12 @@ def test_lineup_owner_context_dedupes_lookups_and_batches_quota_counts(
             for artist_id in artist_ids
         }
 
-    monkeypatch.setattr(users_client, "check_page_role", check_role)
-    monkeypatch.setattr(users_client, "get_artist_refs", get_artists)
+    monkeypatch.setattr(event_owner, "check_page_role", check_role)
+    monkeypatch.setattr(event_owner, "get_artist_refs", get_artists)
     monkeypatch.setattr(
-        users_client,
+        event_owner,
         "get_artist_ref",
-        lambda _settings, artist_id: single_artist_calls.append(artist_id),
+        lambda artist_id: single_artist_calls.append(artist_id),
     )
     selects: list[str] = []
 
@@ -1984,7 +1961,7 @@ def test_manager_context_returns_batched_quota_summaries(
         ]
     )
     session.commit()
-    monkeypatch.setattr(users_client, "check_page_role", lambda *_args: "admin")
+    monkeypatch.setattr(event_owner, "check_page_role", lambda *_args: "admin")
 
     response = TestClient(app).get(
         "/v1/events/warehouse-signal/viewer-context", headers=USER_HEADERS
@@ -2029,9 +2006,9 @@ def test_guestlist_read_is_manager_only_minimal_and_deterministic(
     )
     session.commit()
     monkeypatch.setattr(
-        users_client,
+        event_owner,
         "check_page_role",
-        lambda _settings, _page_id, user_id: "editor" if user_id == "user-1" else None,
+        lambda _page_id, user_id: "editor" if user_id == "user-1" else None,
     )
     client = TestClient(app)
 

@@ -4,6 +4,7 @@ import { getTranslations } from "next-intl/server"
 import { PageManagementPanel, type ManagedPage } from "@/components/pages/page-management-panel"
 import { EmptyState } from "@/components/ui/empty-state"
 import { PageHeader } from "@/components/ui/page-header"
+import { ClientMessages } from "@/i18n/client-messages"
 import { listManagedPages } from "@/lib/auth/product-auth"
 
 export const dynamic = "force-dynamic"
@@ -33,7 +34,9 @@ export default async function OrganizerPagesPage() {
           actionHref="/app/pages"
         />
       ) : (
-        <PageManagementPanel pages={pages} />
+        <ClientMessages scope="organizerPages">
+          <PageManagementPanel pages={pages} />
+        </ClientMessages>
       )}
     </div>
   )

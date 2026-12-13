@@ -1,26 +1,14 @@
 from collections.abc import Generator
 
-from sqlalchemy.engine import Engine
+from fastapi import Request
 from sqlalchemy.orm import Session, sessionmaker
 
-from events.db.base import Base, build_engine, session_scope
 from events.settings import Settings
 
 settings = Settings()
-engine = build_engine(settings.database_url)
-session_factory = sessionmaker(bind=engine, expire_on_commit=False)
 
 
-def create_schema_for_local_sqlite() -> None:
-    if settings.database_url.startswith("sqlite"):
-        Base.metadata.create_all(bind=engine)
-
-
-def get_db_session() -> Generator[Session]:
-    yield from session_scope(session_factory)
-
-
-def override_database(test_engine: Engine, factory: sessionmaker[Session]) -> None:
-    global engine, session_factory
-    engine = test_engine
-    session_factory = factory
+def get_db_session(request: Request) -> Generator[Session]:
+    factory: sessionmaker[Session] = request.app.state.sessions["events"]
+    with factory() as session:
+        yield session

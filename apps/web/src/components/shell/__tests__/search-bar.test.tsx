@@ -3,6 +3,7 @@ import { NextIntlClientProvider } from "next-intl"
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime"
 import { renderToStaticMarkup } from "react-dom/server"
 
+import { testProvider } from "@/i18n/client-catalog.fixture"
 import messages from "../../../../messages/en.json"
 import { SearchBar } from "../search-bar"
 
@@ -11,7 +12,7 @@ const router = { bfcacheId: "test", push() {}, refresh() {}, replace() {}, back(
 test("simultaneous sidebar and page searches own unique accessible IDs", () => {
   const html = renderToStaticMarkup(
     <AppRouterContext.Provider value={router}>
-      <NextIntlClientProvider locale="en" timeZone="UTC" messages={messages}>
+      <NextIntlClientProvider {...testProvider(messages, "app")}>
         <SearchBar compact />
         <SearchBar initialQuery="Local" />
       </NextIntlClientProvider>

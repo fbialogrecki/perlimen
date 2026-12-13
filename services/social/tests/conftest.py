@@ -1,10 +1,11 @@
 from collections.abc import Generator
 
 import pytest
+from services.social.tests.app import FakeSocialOwner, app
 from social.api.security import reset_write_quota_for_tests
 from social.db.base import Base
 from social.domain.models import Group
-from social.main_dependencies import override_database, settings
+from social.main_dependencies import settings
 from sqlalchemy import create_engine, event
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
@@ -12,10 +13,8 @@ from sqlalchemy.pool import StaticPool
 
 @pytest.fixture(autouse=True)
 def configure_test_settings() -> None:
-    settings.perlimen_internal_token = "test-internal-token"
-    settings.media_service_url = None
-    settings.media_request_timeout_seconds = 1.5
-    settings.nats_enabled = False
+    app.state.internal_token = "test-internal-token"
+    app.state.social_owner = FakeSocialOwner()
     settings.write_rate_limit_count = 60
     settings.write_rate_limit_window_seconds = 60
     reset_write_quota_for_tests()
@@ -38,7 +37,7 @@ def session() -> Generator[Session]:
 
     Base.metadata.create_all(bind=engine)
     factory = sessionmaker(bind=engine, expire_on_commit=False)
-    override_database(engine, factory)
+    app.state.sessions = {"social": factory}
     db_session = factory()
     db_session.add(
         Group(

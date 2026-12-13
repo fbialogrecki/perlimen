@@ -6,6 +6,7 @@ import { RouteRedirect } from "@/components/auth/route-redirect"
 import { LocaleSwitcher } from "@/components/i18n/locale-switcher"
 import { AppShell } from "@/components/shell/app-shell"
 import { ButtonLink } from "@/components/ui/button"
+import { ClientMessages } from "@/i18n/client-messages"
 import { cn } from "@/lib/cn"
 import {
   hasRequiredOnboarding,
@@ -88,7 +89,7 @@ export async function PublicShell({
       ) : null}
       <main className="px-4 py-6 sm:px-6 sm:py-8">
         <div className={wide ? "mx-auto w-full max-w-event-detail" : "mx-auto w-full max-w-feed"}>
-          {children}
+          <ClientMessages scope="public">{children}</ClientMessages>
         </div>
       </main>
     </div>

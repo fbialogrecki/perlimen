@@ -34,6 +34,8 @@ export function mountHeroScene(
     renderer = new WebGLRenderer({
       canvas,
       alpha: true,
+      // Both additive materials draw without writing depth.
+      depth: false,
       antialias: true,
       powerPreference: "low-power",
     })

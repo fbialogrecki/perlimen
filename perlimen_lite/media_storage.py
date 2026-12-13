@@ -1,4 +1,4 @@
-"""Filesystem backing for Lite media; never mounted as static files."""
+"""Filesystem backing for private media. Never mount as static files."""
 
 import os
 import re
@@ -73,7 +73,7 @@ class LocalMediaStorage:
                     or info.st_uid != os.getuid()
                 ):
                     raise PermissionError("media blob is not a private file")
-                # Lite only serves WebP derivatives, never originals.
+                # Perlimen only serves WebP derivatives, never originals.
                 mime = "image/webp" if name.endswith(".webp") else "application/octet-stream"
                 return source.read(), mime
 

@@ -1,12 +1,9 @@
-import hmac
-import time
-from collections import defaultdict, deque
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.responses import JSONResponse
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session, aliased
+from sqlalchemy.orm import Session
 from users.account_erasure import enqueue_account_erasure
 from users.api.schemas import (
     ActiveUserRefResponse,
@@ -16,8 +13,6 @@ from users.api.schemas import (
     ArtistReferencesRequest,
     BlockCheckResponse,
     BlockCreateRequest,
-    BlockPairResponse,
-    CurrentPrincipalRequest,
     CurrentProfileResponse,
     EmailVerifyRequest,
     EmailVerifyRequestResponse,
@@ -96,21 +91,20 @@ from users.domain.models import (
     utc_now,
 )
 from users.domain.profiles import (
-    get_or_create_current_profile,
     normalize_username,
     update_onboarding_preferences,
 )
-from users.events import publish_user_block_changed
 from users.main_dependencies import get_db_session, settings
 from users.media_client import MediaAssetValidationError, validate_avatar_asset
 
+from perlimen_common.api_security import RateLimiter, require_internal_token
+
 router = APIRouter()
-standalone_router = APIRouter()
 DbSession = Annotated[Session, Depends(get_db_session)]
 
 SESSION_COOKIE = "threshold_session"
 REFRESH_COOKIE = "threshold_refresh"
-_auth_attempts: dict[str, deque[float]] = defaultdict(deque)
+_auth_quota = RateLimiter()
 
 
 def _client_ip(request: Request) -> str:
@@ -121,27 +115,16 @@ def _client_ip(request: Request) -> str:
 
 
 def _check_auth_rate_limit(request: Request, endpoint: str, subject: str) -> None:
-    now = time.monotonic()
-    window_start = now - settings.auth_rate_limit_window_seconds
-    keys = (
+    _auth_quota.check(
         f"{endpoint}:ip:{_client_ip(request)}",
         f"{endpoint}:subject:{subject.strip().lower() or 'blank'}",
+        count=settings.auth_rate_limit_count,
+        window_seconds=settings.auth_rate_limit_window_seconds,
     )
-    for key in keys:
-        attempts = _auth_attempts[key]
-        while attempts and attempts[0] <= window_start:
-            attempts.popleft()
-        if len(attempts) >= settings.auth_rate_limit_count:
-            raise HTTPException(
-                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                detail="rate limit exceeded",
-            )
-    for key in keys:
-        _auth_attempts[key].append(now)
 
 
 def reset_auth_rate_limits_for_tests() -> None:
-    _auth_attempts.clear()
+    _auth_quota.clear()
 
 
 class SessionAuthenticationError(HTTPException):
@@ -203,19 +186,6 @@ def _fence_user_by_username(
     if target.username_normalized != normalized:
         raise HTTPException(status_code=404, detail=detail)
     return target
-
-
-def require_internal_token(
-    token: Annotated[str | None, Header(alias="X-Threshold-Internal-Token")] = None,
-) -> None:
-    expected = settings.perlimen_internal_token
-    if not expected:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="internal token is not configured",
-        )
-    if token is None or not hmac.compare_digest(token, expected):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="unauthorized")
 
 
 def _user_payload(user: ApplicationUser) -> dict[str, object]:
@@ -666,21 +636,6 @@ def _has_blocked(session: Session, *, blocker_user_id: str, blocked_user_id: str
     )
 
 
-def _publish_block_projection(
-    action: str, *, blocker: ApplicationUser, blocked: ApplicationUser
-) -> None:
-    publish_user_block_changed(
-        settings,
-        {
-            "action": action,
-            "blocker_user_id": blocker.id,
-            "blocker_username": blocker.username_normalized or blocker.username,
-            "blocked_user_id": blocked.id,
-            "blocked_username": blocked.username_normalized or blocked.username,
-        },
-    )
-
-
 def _resolve_report_target(
     session: Session, *, actor_id: str, target_type: str, target_handle: str
 ) -> tuple[str, str]:
@@ -694,21 +649,6 @@ def _resolve_report_target(
             raise HTTPException(status_code=404, detail="page not found")
         return page.id, page.slug
     return target_handle, target_handle
-
-
-@standalone_router.post("/internal/v1/current-profile", response_model=CurrentProfileResponse)
-def current_profile(
-    payload: CurrentPrincipalRequest,
-    _: Annotated[None, Depends(require_internal_token)],
-    session: DbSession,
-) -> CurrentProfileResponse:
-    user = get_or_create_current_profile(
-        session,
-        authentik_subject=payload.authentik_subject,
-        email=payload.email,
-        username=payload.username,
-    )
-    return _profile_response(user)
 
 
 @router.put(
@@ -833,35 +773,6 @@ def active_page_role(session: Session, page_id: str, user_id: str) -> str | None
         )
     )
     return membership.role.value if membership is not None else None
-
-
-@router.get("/internal/v1/blocks", response_model=list[BlockPairResponse])
-def list_all_blocks(
-    _: Annotated[None, Depends(require_internal_token)],
-    session: DbSession,
-) -> list[BlockPairResponse]:
-    """Every canonical block, so social can reconcile its local copy."""
-    blocker = aliased(ApplicationUser)
-    blocked = aliased(ApplicationUser)
-    rows = session.execute(
-        select(
-            UserBlock.blocker_user_id,
-            func.coalesce(blocker.username_normalized, blocker.username),
-            UserBlock.blocked_user_id,
-            func.coalesce(blocked.username_normalized, blocked.username),
-        )
-        .join(blocker, blocker.id == UserBlock.blocker_user_id)
-        .join(blocked, blocked.id == UserBlock.blocked_user_id)
-    ).tuples()
-    return [
-        BlockPairResponse(
-            blocker_user_id=blocker_id,
-            blocker_username=blocker_name,
-            blocked_user_id=blocked_id,
-            blocked_username=blocked_name,
-        )
-        for blocker_id, blocker_name, blocked_id, blocked_name in rows
-    ]
 
 
 @router.get(
@@ -1509,7 +1420,6 @@ def block_user(
     if target.id == user.id:
         raise HTTPException(status_code=400, detail="cannot block yourself")
     if _has_blocked(session, blocker_user_id=user.id, blocked_user_id=target.id):
-        _publish_block_projection("blocked", blocker=user, blocked=target)
         return SimpleStatusResponse(status="ok")
     session.add(UserBlock(blocker_user_id=user.id, blocked_user_id=target.id))
     _write_safety_audit(
@@ -1522,7 +1432,6 @@ def block_user(
         metadata={"target_username": target.username_normalized},
     )
     session.commit()
-    _publish_block_projection("blocked", blocker=user, blocked=target)
     return SimpleStatusResponse(status="ok")
 
 
@@ -1547,7 +1456,6 @@ def unblock_user(username: str, user: AuthenticatedUser, session: DbSession) -> 
             metadata={"target_username": target.username_normalized},
         )
         session.commit()
-    _publish_block_projection("unblocked", blocker=user, blocked=target)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

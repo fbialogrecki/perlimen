@@ -3,39 +3,13 @@ from typing import Any
 
 import pytest
 from events.domain.models import Event, EventFollow
-from events.main import app
-from events.main_dependencies import settings
 from fastapi.testclient import TestClient
+from services.events.tests.app import app, event_owner
 from sqlalchemy import event as sqlalchemy_event
 from sqlalchemy.engine import Connection
 from sqlalchemy.orm import Session
 
-from events import users_client
-
 TOKEN_HEADERS = {"X-Threshold-Internal-Token": "test-internal-token"}
-
-
-def test_artist_refs_client_makes_one_bounded_stable_batch_call(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    calls: list[dict[str, object]] = []
-
-    class Response:
-        status_code = 200
-
-        def json(self) -> list[dict[str, str]]:
-            return []
-
-    def post(_url: str, **kwargs: object) -> Response:
-        calls.append(kwargs)
-        return Response()
-
-    monkeypatch.setattr(users_client.httpx, "post", post)
-    artist_ids = [f"artist-{index}" for index in range(125)]
-    users_client.get_artist_refs(settings, [artist_ids[0], *artist_ids, artist_ids[1]])
-
-    assert len(calls) == 1
-    assert calls[0]["json"] == {"artist_profile_ids": artist_ids[:100]}
 
 
 def _event(
@@ -155,14 +129,14 @@ def test_feed_candidates_or_admission_order_one_query_and_secret_redaction(
     session.commit()
     artist_calls: list[tuple[str, object]] = []
     monkeypatch.setattr(
-        users_client,
+        event_owner,
         "get_artist_refs",
-        lambda _settings, ids: artist_calls.append(("batch", ids)) or {},
+        lambda ids: artist_calls.append(("batch", ids)) or {},
     )
     monkeypatch.setattr(
-        users_client,
+        event_owner,
         "get_artist_ref",
-        lambda _settings, artist_id: artist_calls.append(("single", artist_id)),
+        lambda artist_id: artist_calls.append(("single", artist_id)),
     )
     selects: list[str] = []
 
@@ -262,7 +236,7 @@ def test_regular_event_list_batches_unique_artist_references(
     calls: list[list[str]] = []
     single_calls: list[str] = []
 
-    def get_refs(_settings: object, ids: list[str]) -> dict[str, dict[str, str]]:
+    def get_refs(ids: list[str]) -> dict[str, dict[str, str]]:
         calls.append(ids)
         return {
             "artist-1": {
@@ -275,11 +249,11 @@ def test_regular_event_list_batches_unique_artist_references(
             }
         }
 
-    monkeypatch.setattr(users_client, "get_artist_refs", get_refs)
+    monkeypatch.setattr(event_owner, "get_artist_refs", get_refs)
     monkeypatch.setattr(
-        users_client,
+        event_owner,
         "get_artist_ref",
-        lambda _settings, artist_id: single_calls.append(artist_id),
+        lambda artist_id: single_calls.append(artist_id),
     )
     response = TestClient(app).get("/v1/events?sort=created", headers=TOKEN_HEADERS)
 
@@ -313,7 +287,7 @@ def test_event_list_enriches_first_100_unique_artists_and_keeps_fallback(
     calls: list[list[str]] = []
     single_calls: list[str] = []
 
-    def get_refs(_settings: object, ids: list[str]) -> dict[str, dict[str, str]]:
+    def get_refs(ids: list[str]) -> dict[str, dict[str, str]]:
         calls.append(ids)
         return {
             artist_id: {
@@ -327,11 +301,11 @@ def test_event_list_enriches_first_100_unique_artists_and_keeps_fallback(
             for artist_id in ids
         }
 
-    monkeypatch.setattr(users_client, "get_artist_refs", get_refs)
+    monkeypatch.setattr(event_owner, "get_artist_refs", get_refs)
     monkeypatch.setattr(
-        users_client,
+        event_owner,
         "get_artist_ref",
-        lambda _settings, artist_id: single_calls.append(artist_id),
+        lambda artist_id: single_calls.append(artist_id),
     )
     response = TestClient(app).get("/v1/events?sort=created", headers=TOKEN_HEADERS)
 

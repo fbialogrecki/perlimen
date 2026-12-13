@@ -35,7 +35,6 @@ from events.api.schemas import (
 from events.api.security import (
     CurrentUser,
     require_current_user,
-    require_internal_token,
     require_write_quota,
 )
 from events.domain.models import (
@@ -67,6 +66,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import ColumnElement
 
 from events import media_client
+from perlimen_common.api_security import require_internal_token
 from perlimen_common.pagination import clamp_limit
 
 router = APIRouter(dependencies=[Depends(require_internal_token)])
@@ -402,22 +402,19 @@ def create_event(
         session.commit()
     except IntegrityError as exc:
         session.rollback()
-        if owners.retry_announcement_on_conflict:
-            existing = session.scalar(
-                select(Event).where(
-                    Event.slug == payload.slug,
-                    Event.page_id == payload.page_id,
-                    Event.created_by_user_id == user.user_id,
-                    Event.starts_at == payload.starts_at,
-                    Event.deleted_at.is_(None),
-                )
+        existing = session.scalar(
+            select(Event).where(
+                Event.slug == payload.slug,
+                Event.page_id == payload.page_id,
+                Event.created_by_user_id == user.user_id,
+                Event.starts_at == payload.starts_at,
+                Event.deleted_at.is_(None),
             )
-            if existing is not None and all(
-                getattr(existing, key) == value
-                for key, value in fields.items()
-                if key != "starts_at"
-            ):
-                owners.announce_event(existing)
+        )
+        if existing is not None and all(
+            getattr(existing, key) == value for key, value in fields.items() if key != "starts_at"
+        ):
+            owners.announce_event(existing)
         raise HTTPException(status_code=409, detail="event slug already exists") from exc
     session.refresh(event)
     owners.announce_event(event)

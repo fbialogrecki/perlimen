@@ -2,6 +2,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from fastapi.testclient import TestClient
+from services.social.tests.app import app
 from social.api import routes
 from social.domain.models import (
     Comment,
@@ -10,9 +11,7 @@ from social.domain.models import (
     Post,
     PostEmojiReaction,
     Reaction,
-    UserBlock,
 )
-from social.main import app
 from sqlalchemy import event
 from sqlalchemy.engine import Connection
 from sqlalchemy.orm import Session
@@ -195,7 +194,7 @@ def test_event_announcement_batch_represents_moderation_hidden_without_visible_p
     assert body["posts"][0]["emoji_reactions"] == [
         {"emoji": "🔥", "count": 1, "viewer_reacted": True}
     ]
-    assert len(selects) == 9
+    assert len(selects) == 8  # The Users adapter handles blocks outside this session.
 
 
 def test_legacy_event_refs_selects_one_matching_deterministic_pair(session: Session) -> None:
@@ -270,11 +269,8 @@ def test_event_announcement_batch_filters_blocks_and_non_system_posts(session: S
         author_user_id="ordinary-creator",
         author_type="user",
     )
-    session.add_all(
-        [
-            UserBlock(blocker_user_id="viewer-1", blocked_user_id="blocked-creator"),
-            UserBlock(blocker_user_id="blocking-creator", blocked_user_id="viewer-1"),
-        ]
+    app.state.social_owner.blocked.update(
+        {("viewer-1", "blocked-creator"), ("blocking-creator", "viewer-1")}
     )
     session.commit()
 

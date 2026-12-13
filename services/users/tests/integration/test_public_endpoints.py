@@ -2,9 +2,10 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from services.users.tests.app import app
 from sqlalchemy import select
 from sqlalchemy.orm import Session
-from users.account_erasure import run_account_erasure_jobs
+from users.account_erasure import ErasureStages, run_account_erasure_jobs
 from users.api import routes
 from users.domain.models import (
     ApplicationUser,
@@ -21,9 +22,6 @@ from users.domain.models import (
     SafetyAuditLog,
     UserBlock,
 )
-from users.main import app
-
-from users import main_dependencies
 
 
 def test_get_public_profile_success(session: Session, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -348,11 +346,9 @@ def test_get_public_profile_not_found(session: Session) -> None:
     assert response.json()["detail"] == "profile not found"
 
 
-def test_get_public_profile_deleted(session: Session, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_get_public_profile_deleted(session: Session) -> None:
     client = TestClient(app)
-    monkeypatch.setattr("users.account_erasure.anonymize_social_author", lambda *_args: None)
-    monkeypatch.setattr("users.account_erasure.erase_events_account", lambda *_args: None)
-    monkeypatch.setattr("users.account_erasure.erase_media_assets", lambda *_args: None)
+    stages = ErasureStages(lambda _: None, lambda *_: None, lambda _: None)
 
     # Register and delete
     reg_resp = client.post(
@@ -368,7 +364,7 @@ def test_get_public_profile_deleted(session: Session, monkeypatch: pytest.Monkey
     # Delete account
     del_resp = client.delete("/v1/me")
     assert del_resp.status_code == 202
-    assert run_account_erasure_jobs(main_dependencies.session_factory, max_jobs=1) == 1
+    assert run_account_erasure_jobs(app.state.sessions["users"], stages=stages, max_jobs=1) == 1
 
     # Query public profile, should return 404
     response = client.get("/v1/profiles/deleteduser")
@@ -767,17 +763,9 @@ def test_user_can_report_profile_and_page_with_private_reporter_data(session: Se
     assert "reporter@example.test" not in str(audit_response.json())
 
 
-def test_user_block_prevents_notifications_and_internal_check(
-    session: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_user_block_prevents_notifications_and_internal_check(session: Session) -> None:
     blocker = TestClient(app)
     actor = TestClient(app)
-    published: list[dict[str, object]] = []
-    monkeypatch.setattr(
-        routes,
-        "publish_user_block_changed",
-        lambda _settings, payload: published.append(payload),
-    )
     blocker_register = blocker.post(
         "/v1/auth/register",
         json={"email": "blocker@example.test", "username": "blocker", "password": "StrongPass123!"},
@@ -793,13 +781,6 @@ def test_user_block_prevents_notifications_and_internal_check(
 
     block_response = blocker.post("/v1/me/blocks", json={"username": "blocked"})
     assert block_response.status_code == 201
-    assert published[-1] == {
-        "action": "blocked",
-        "blocker_user_id": blocker_id,
-        "blocker_username": "blocker",
-        "blocked_user_id": actor_id,
-        "blocked_username": "blocked",
-    }
     assert (
         session.scalar(select(UserBlock).where(UserBlock.blocker_user_id == blocker_id)) is not None
     )
@@ -824,16 +805,7 @@ def test_user_block_prevents_notifications_and_internal_check(
     all_blocks = actor.get(
         "/internal/v1/blocks", headers={"X-Threshold-Internal-Token": "test-internal-token"}
     )
-    assert all_blocks.status_code == 200
-    assert all_blocks.json() == [
-        {
-            "blocker_user_id": blocker_id,
-            "blocker_username": "blocker",
-            "blocked_user_id": actor_id,
-            "blocked_username": "blocked",
-        }
-    ]
-    assert actor.get("/internal/v1/blocks").status_code == 401
+    assert all_blocks.status_code == 404
 
     page = Page(slug="blocked-note-page", display_name="Blocked Note Page", page_type="club")
     session.add(page)
@@ -851,13 +823,7 @@ def test_user_block_prevents_notifications_and_internal_check(
 
     unblock_response = blocker.delete("/v1/me/blocks/blocked")
     assert unblock_response.status_code == 204
-    assert published[-1] == {
-        "action": "unblocked",
-        "blocker_user_id": blocker_id,
-        "blocker_username": "blocker",
-        "blocked_user_id": actor_id,
-        "blocked_username": "blocked",
-    }
+    assert session.scalar(select(UserBlock).where(UserBlock.blocker_user_id == blocker_id)) is None
 
 
 def test_internal_mention_target_resolves_profiles_and_pages(session: Session) -> None:

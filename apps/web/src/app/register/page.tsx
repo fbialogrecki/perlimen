@@ -26,7 +26,7 @@ export default async function RegisterPage({
   if (session?.user) redirect(authenticatedHref(session, safeCallback))
 
   return (
-    <AuthShell>
+    <AuthShell scope="login">
       <AuthCard initialMode="register" callbackUrl={safeCallback} />
     </AuthShell>
   )

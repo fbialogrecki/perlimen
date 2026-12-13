@@ -4,7 +4,6 @@ Wants=network-online.target perlimen-public-web.service
 After=network-online.target perlimen-public-web.service
 
 [Service]
-ExecCondition=/usr/bin/bash -c 'test "$(systemctl is-active k3s.service)" = inactive'
 ExecCondition=/usr/bin/systemctl is-active --quiet perlimen-public-web.service
 LoadCredentialEncrypted=TUNNEL_TOKEN:/etc/credstore.encrypted/perlimen-public/current/TUNNEL_TOKEN
 RuntimeDirectory=perlimen-public-cloudflared

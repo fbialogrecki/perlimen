@@ -19,7 +19,6 @@ graphify-out/
 !/apps/web/*.md
 !/services/*/README.md
 !/ops/**/*.md
-!/infra/**/README.md
 /.audit/
 /reports/
 *.sarif

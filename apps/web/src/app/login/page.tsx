@@ -26,7 +26,7 @@ export default async function LoginPage({
   if (session?.user) redirect(authenticatedHref(session, safeCallback))
 
   return (
-    <AuthShell>
+    <AuthShell scope="login">
       <AuthCard initialMode="login" callbackUrl={safeCallback} />
     </AuthShell>
   )

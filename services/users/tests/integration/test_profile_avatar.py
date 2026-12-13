@@ -2,9 +2,9 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from services.users.tests.app import app
 from sqlalchemy.orm import Session
 from users.api import routes
-from users.main import app
 from users.media_client import MediaAssetValidationError
 
 

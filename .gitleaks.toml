@@ -1,8 +1,9 @@
-title = "threshold"
+title = "Perlimen"
 
 [extend]
 useDefault = true
 
+# Historical commits still need these narrow exclusions for gitleaks git.
 # External Secrets addresses OpenBao by path, so `key: threshold/...` is a
 # pointer to a value, never the value itself. The default generic-api-key rule
 # reads those paths as credentials. Scoped to the ESO field and to lowercase

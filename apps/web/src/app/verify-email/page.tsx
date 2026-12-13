@@ -18,7 +18,7 @@ export default async function VerifyEmailPage({
 }) {
   const { token } = await searchParams
   return (
-    <AuthShell>
+    <AuthShell scope="utility">
       <VerifyEmailForm token={token ?? null} />
     </AuthShell>
   )

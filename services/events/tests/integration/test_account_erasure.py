@@ -12,8 +12,8 @@ from events.domain.models import (
     EventGuestQuota,
     EventUpdate,
 )
-from events.main import app
 from fastapi.testclient import TestClient
+from services.events.tests.app import app
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 

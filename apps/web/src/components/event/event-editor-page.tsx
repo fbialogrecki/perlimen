@@ -5,6 +5,7 @@ import { getTranslations } from "next-intl/server"
 import { EventForm } from "./event-form"
 import { EmptyState } from "@/components/ui/empty-state"
 import { PageHeader } from "@/components/ui/page-header"
+import { ClientMessages } from "@/i18n/client-messages"
 import { getSessionState } from "@/lib/auth/session"
 import { listManagedPages } from "@/lib/auth/product-auth"
 import { getEvent, getEventViewerContext } from "@/lib/api/events"
@@ -29,7 +30,9 @@ export async function EventEditorPage({ slug }: { slug?: string }) {
       </Link>
       <PageHeader title={t(slug ? "edit" : "create")} />
       {access.status === "ready" ? (
-        <EventForm pages={access.pages} event={access.event} />
+        <ClientMessages scope="eventEditor">
+          <EventForm pages={access.pages} event={access.event} />
+        </ClientMessages>
       ) : (
         <EmptyState
           tone="error"

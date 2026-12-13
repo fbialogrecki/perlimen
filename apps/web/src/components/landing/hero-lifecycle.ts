@@ -3,6 +3,8 @@ export interface HeroScene {
   dispose(): void
 }
 
+export type HeroFactory = (onLost: () => void) => HeroScene | null
+
 interface Listenable {
   addEventListener(type: string, listener: () => void): void
   removeEventListener(type: string, listener: () => void): void
@@ -18,81 +20,82 @@ export interface HeroEnv {
 export const REDUCED_MOTION = "(prefers-reduced-motion: reduce)"
 
 /**
- * Owns the landing hero's WebGL lifecycle. Reduced motion is checked before
- * the scene chunk is requested, so those visitors never download three.js.
- * The loop runs only while the tab is visible, the hero is on screen and
- * motion is still allowed. `load` resolves null when WebGL is unavailable and
- * receives `fail` for context loss; both leave the static fallback in place.
+ * Load the chunk once, then recheck visibility and motion before creating
+ * WebGL resources. Mounting draws the first frame synchronously. A failed
+ * import, unsupported WebGL or context loss leaves the CSS fallback visible.
  */
 export function startHeroVisual(
   env: HeroEnv,
-  load: (fail: () => void) => Promise<HeroScene | null>,
+  load: () => Promise<HeroFactory>,
   onLive: (live: boolean) => void,
 ): () => void {
   const reduced = env.matchMedia(REDUCED_MOTION)
   if (reduced.matches) return () => {}
 
+  let requested = false
+  let mount: HeroFactory | null = null
   let scene: HeroScene | null = null
   let stopped = false
-  let failed = false
   let running = false
-  let visible = !env.document.hidden
   let onscreen = false
-  let motion = true
 
-  const sync = () => {
-    const next = scene !== null && visible && onscreen && motion
-    if (next === running) return
-    running = next
-    scene?.setRunning(next)
-  }
   const teardown = () => {
+    stopped = true
+    mount = null
     scene?.dispose()
     scene = null
-    running = false
   }
   const fail = () => {
     if (stopped) return
-    failed = true
     teardown()
     onLive(false)
   }
-  const onVisibility = () => {
-    visible = !env.document.hidden
-    sync()
-  }
-  const onMotion = () => {
-    motion = !reduced.matches
-    sync()
+  const sync = () => {
+    if (stopped) return
+    const active = !env.document.hidden && onscreen && !reduced.matches
+    if (active && !requested) {
+      requested = true
+      load().then((factory) => {
+        if (stopped) return
+        mount = factory
+        sync()
+      }, fail)
+      return
+    }
+    if (active && mount) {
+      const create = mount
+      mount = null
+      let created: HeroScene | null
+      try {
+        created = create(fail)
+      } catch {
+        fail()
+        return
+      }
+      if (!created) return
+      if (stopped) {
+        created.dispose()
+        return
+      }
+      scene = created
+    }
+    if (!scene || active === running) return
+    running = active
+    scene.setRunning(active)
+    onLive(active)
   }
 
-  env.document.addEventListener("visibilitychange", onVisibility)
-  reduced.addEventListener("change", onMotion)
+  env.document.addEventListener("visibilitychange", sync)
+  reduced.addEventListener("change", sync)
   const unobserve = env.observe((next) => {
     onscreen = next
     sync()
   })
 
-  load(fail).then(
-    (loaded) => {
-      if (stopped || failed) {
-        loaded?.dispose()
-        return
-      }
-      if (!loaded) return
-      scene = loaded
-      onLive(true)
-      sync()
-    },
-    // A failed chunk load keeps the fallback; nothing to clean up.
-    () => {},
-  )
-
   return () => {
-    stopped = true
-    env.document.removeEventListener("visibilitychange", onVisibility)
-    reduced.removeEventListener("change", onMotion)
-    unobserve()
     teardown()
+    env.document.removeEventListener("visibilitychange", sync)
+    reduced.removeEventListener("change", sync)
+    unobserve()
   }
 }

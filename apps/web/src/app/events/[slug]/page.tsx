@@ -31,6 +31,7 @@ import { BoostButton } from "@/components/ui/boost-button"
 import { ButtonLink } from "@/components/ui/button"
 import { StatusBadge } from "@/components/ui/status-badge"
 import { TagRow } from "@/components/ui/tag"
+import { ClientMessages } from "@/i18n/client-messages"
 import {
   getDoorStaff,
   getEvent,
@@ -159,7 +160,6 @@ export default async function EventPage({ params }: { params: Params }) {
             width={640}
             height={800}
             priority
-            sizes="(min-width: 768px) 42vw, 100vw"
             className="aspect-[4/5] h-auto max-h-[46rem] w-full rounded-surface border border-border-gray object-cover shadow-[0_40px_90px_-50px_rgba(0,0,0,1)]"
           />
         ) : (
@@ -289,36 +289,38 @@ export default async function EventPage({ params }: { params: Params }) {
       </div>
 
       {hasAccessTools ? (
-        <div className="mt-10 flex flex-col gap-5">
-          {accessSurfaces.guest && viewerContext?.active_guest_access ? (
-            <GuestAccessCard
-              access={viewerContext.active_guest_access}
-              canMintQr={viewerContext.can_mint_qr}
-              slug={event.slug}
-            />
-          ) : null}
-          {accessSurfaces.managerGuestlist ? (
-            <ManagerGuestlist entries={guestlist} slug={event.slug} />
-          ) : null}
-          {accessSurfaces.doorStaffManagement ? (
-            <DoorStaffManager assignments={doorStaff} slug={event.slug} />
-          ) : null}
-          {accessSurfaces.quotas && viewerContext ? (
-            <QuotaControls
-              artists={lineupArtists}
-              quotas={viewerContext.quota_summaries}
-              slug={event.slug}
-            />
-          ) : null}
-          {accessSurfaces.djGuests && viewerContext && djArtists.length > 0 ? (
-            <DjGuestTools
-              artists={djArtists}
-              context={viewerContext}
-              slug={event.slug}
-            />
-          ) : null}
-          {accessSurfaces.checkIn ? <DoorCheckIn slug={event.slug} /> : null}
-        </div>
+        <ClientMessages scope="eventAccess">
+          <div className="mt-10 flex flex-col gap-5">
+            {accessSurfaces.guest && viewerContext?.active_guest_access ? (
+              <GuestAccessCard
+                access={viewerContext.active_guest_access}
+                canMintQr={viewerContext.can_mint_qr}
+                slug={event.slug}
+              />
+            ) : null}
+            {accessSurfaces.managerGuestlist ? (
+              <ManagerGuestlist entries={guestlist} slug={event.slug} />
+            ) : null}
+            {accessSurfaces.doorStaffManagement ? (
+              <DoorStaffManager assignments={doorStaff} slug={event.slug} />
+            ) : null}
+            {accessSurfaces.quotas && viewerContext ? (
+              <QuotaControls
+                artists={lineupArtists}
+                quotas={viewerContext.quota_summaries}
+                slug={event.slug}
+              />
+            ) : null}
+            {accessSurfaces.djGuests && viewerContext && djArtists.length > 0 ? (
+              <DjGuestTools
+                artists={djArtists}
+                context={viewerContext}
+                slug={event.slug}
+              />
+            ) : null}
+            {accessSurfaces.checkIn ? <DoorCheckIn slug={event.slug} /> : null}
+          </div>
+        </ClientMessages>
       ) : null}
 
       <section className="mt-10 border-t border-border-gray pt-8">
@@ -328,7 +330,11 @@ export default async function EventPage({ params }: { params: Params }) {
           </SectionTitle>
           <StatusBadge status="public" label={t("updates.public")} />
         </div>
-        {accessSurfaces.postUpdate ? <EventUpdateForm slug={event.slug} /> : null}
+        {accessSurfaces.postUpdate ? (
+          <ClientMessages scope="eventUpdates">
+            <EventUpdateForm slug={event.slug} />
+          </ClientMessages>
+        ) : null}
         <div className="mt-4 flex flex-col gap-3">
           {updates.length > 0 ? (
             updates.map((update) => <EventUpdateCard key={update.id} update={update} />)

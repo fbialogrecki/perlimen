@@ -1,4 +1,4 @@
-"""Lite-only access policy for the existing media objects."""
+"""Access policy for media objects."""
 
 from collections.abc import Callable
 from typing import Annotated

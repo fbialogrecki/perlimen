@@ -1,4 +1,4 @@
-"""Keep synthetic Lite isolated from the production mail transport."""
+"""Keep synthetic tests isolated from the production mail transport."""
 
 from users.settings import Settings
 
@@ -22,4 +22,4 @@ def validate_smtp(settings: Settings) -> None:
             return
         raise ValueError("Invalid public Resend SMTP configuration")
     if settings.smtp_host not in {"127.0.0.1", "localhost"}:
-        raise ValueError("Lite SMTP requires an isolated local sender")
+        raise ValueError("Test SMTP requires an isolated local sender")

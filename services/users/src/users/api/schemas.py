@@ -6,16 +6,6 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from users.domain.identity import is_reserved_username, is_valid_username
 
 
-class CurrentPrincipalRequest(BaseModel):
-    authentik_subject: str = Field(min_length=1, max_length=255)
-    email: str | None = Field(default=None, max_length=320)
-    username: str | None = Field(default=None, max_length=150)
-
-
-class ListFollowingRequest(BaseModel):
-    user_id: str = Field(min_length=1, max_length=36)
-
-
 class OnboardingPreferencesUpdate(BaseModel):
     city: str | None = Field(default=None, max_length=120)
     preferred_scenes: str | None = Field(default=None, max_length=2000)
@@ -393,13 +383,6 @@ class BlockCreateRequest(BaseModel):
 
 class BlockCheckResponse(BaseModel):
     blocked: bool
-
-
-class BlockPairResponse(BaseModel):
-    blocker_user_id: str
-    blocker_username: str | None
-    blocked_user_id: str
-    blocked_username: str | None
 
 
 class SafetyAuditLogResponse(BaseModel):

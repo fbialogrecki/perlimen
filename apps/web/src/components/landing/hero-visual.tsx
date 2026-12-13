@@ -30,7 +30,10 @@ export function HeroVisual({ className }: { className?: string }) {
           return () => observer.disconnect()
         },
       },
-      (fail) => import("./hero-scene").then((mod) => mod.mountHeroScene(canvas, fail)),
+      async () => {
+        const { mountHeroScene } = await import("./hero-scene")
+        return (fail) => mountHeroScene(canvas, fail)
+      },
       setLive,
     )
   }, [])

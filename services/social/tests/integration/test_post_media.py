@@ -1,6 +1,6 @@
 import pytest
 from fastapi.testclient import TestClient
-from social.main import app
+from services.social.tests.app import app
 from sqlalchemy.orm import Session
 
 USER_HEADERS = {

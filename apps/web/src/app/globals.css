@@ -1,5 +1,23 @@
 @import "tailwindcss";
 
+@font-face {
+  font-family: "Archivo Fallback";
+  src: local(Arial);
+  ascent-override: 88.96%;
+  descent-override: 21.28%;
+  line-gap-override: 0%;
+  size-adjust: 98.7%;
+}
+
+@font-face {
+  font-family: "IBM Plex Mono Fallback";
+  src: local(Arial);
+  ascent-override: 76.16%;
+  descent-override: 20.43%;
+  line-gap-override: 0%;
+  size-adjust: 134.59%;
+}
+
 /*
   Perlimen design system.
   Dark-only. Colour is meaning, not decoration: acid affirms, violet is
@@ -34,7 +52,9 @@
   --container-feed: 51.25rem;
   --container-event-detail: 61.25rem;
 
-  /* Fonts (wired in layout.tsx via next/font) */
+  /* Local faces and metric-compatible fallback while loading. */
+  --font-archivo: "Archivo", "Archivo Fallback";
+  --font-plex-mono: "IBM Plex Mono", "IBM Plex Mono Fallback";
   --font-display: var(--font-archivo), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-plex-mono), ui-monospace, monospace;
   --font-sans: var(--font-archivo), ui-sans-serif, system-ui, sans-serif;

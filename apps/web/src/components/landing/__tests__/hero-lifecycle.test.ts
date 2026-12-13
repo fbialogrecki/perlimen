@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
-import { startHeroVisual, type HeroScene } from "../hero-lifecycle"
+import { startHeroVisual, type HeroFactory, type HeroScene } from "../hero-lifecycle"
 
 class Target {
   listeners = new Map<string, Set<() => void>>()
@@ -42,12 +42,16 @@ function setup({ reduced = false, hidden = false } = {}) {
   }
   const live: boolean[] = []
   let loads = 0
+  let mounts = 0
   let fail = () => {}
-  let resolve: (value: HeroScene | null) => void = () => {}
-  const load = (onFail: () => void) => {
+  let resolve: (factory: HeroFactory) => void = () => {}
+  let reject = () => {}
+  const load = () => {
     loads++
-    fail = onFail
-    return new Promise<HeroScene | null>((r) => (resolve = r))
+    return new Promise<HeroFactory>((done, error) => {
+      resolve = done
+      reject = error
+    })
   }
   const stop = startHeroVisual(env, load, (value) => live.push(value))
   return {
@@ -58,11 +62,20 @@ function setup({ reduced = false, hidden = false } = {}) {
     stop,
     scene,
     loads: () => loads,
+    mounts: () => mounts,
     onscreen: (value: boolean) => report(value),
     observing: () => observing,
     fail: () => fail(),
-    resolve: async (value: HeroScene | null) => {
-      resolve(value)
+    reject: async () => {
+      reject()
+      await Promise.resolve()
+    },
+    resolve: async (factory: HeroFactory = () => scene) => {
+      resolve((onLost) => {
+        mounts++
+        fail = onLost
+        return factory(onLost)
+      })
       await Promise.resolve()
     },
   }
@@ -80,7 +93,7 @@ describe("startHeroVisual", () => {
     hero.onscreen(true)
     expect(hero.calls).toEqual([])
 
-    await hero.resolve(hero.scene)
+    await hero.resolve()
     expect(hero.live).toEqual([true])
     expect(hero.calls).toEqual(["run"])
 
@@ -92,20 +105,60 @@ describe("startHeroVisual", () => {
     hero.onscreen(true)
     hero.media.matches = true
     hero.media.emit("change")
+    expect(hero.loads()).toBe(1)
     expect(hero.calls).toEqual(["run", "pause", "run", "pause", "run", "pause"])
+    expect(hero.live.at(-1)).toBe(false)
   })
 
-  test("starts paused when the tab is hidden", async () => {
+  test("defers the download until visible and on screen, even during tab changes", async () => {
     const hero = setup({ hidden: true })
     hero.onscreen(true)
-    await hero.resolve(hero.scene)
-    expect(hero.calls).toEqual([])
+    expect(hero.loads()).toBe(0)
+    hero.onscreen(false)
+    hero.doc.hidden = false
+    hero.doc.emit("visibilitychange")
+    expect(hero.loads()).toBe(0)
+    hero.onscreen(true)
+    expect(hero.loads()).toBe(1)
+    await hero.resolve()
+    expect(hero.calls).toEqual(["run"])
   })
+
+  for (const reason of ["offscreen", "hidden", "reduced motion"] as const) {
+    test(`defers mount when ${reason} interrupts the import and resumes once`, async () => {
+      const hero = setup()
+      const interrupt = (value: boolean) => {
+        if (reason === "offscreen") hero.onscreen(!value)
+        if (reason === "hidden") {
+          hero.doc.hidden = value
+          hero.doc.emit("visibilitychange")
+        }
+        if (reason === "reduced motion") {
+          hero.media.matches = value
+          hero.media.emit("change")
+        }
+      }
+      hero.onscreen(true)
+      interrupt(true)
+      await hero.resolve()
+      expect(hero.mounts()).toBe(0)
+      expect(hero.live).toEqual([])
+      interrupt(false)
+      interrupt(false)
+      expect(hero.loads()).toBe(1)
+      expect(hero.mounts()).toBe(1)
+      expect(hero.live).toEqual([true])
+      expect(hero.calls).toEqual(["run"])
+    })
+  }
 
   test("unsupported WebGL keeps the fallback", async () => {
     const hero = setup()
     hero.onscreen(true)
-    await hero.resolve(null)
+    await hero.resolve(() => null)
+    hero.onscreen(false)
+    hero.onscreen(true)
+    expect(hero.mounts()).toBe(1)
     expect(hero.live).toEqual([])
     expect(hero.calls).toEqual([])
   })
@@ -113,7 +166,7 @@ describe("startHeroVisual", () => {
   test("context loss disposes the scene and returns to the fallback", async () => {
     const hero = setup()
     hero.onscreen(true)
-    await hero.resolve(hero.scene)
+    await hero.resolve()
     hero.fail()
     expect(hero.calls).toEqual(["run", "dispose"])
     expect(hero.live).toEqual([true, false])
@@ -123,29 +176,49 @@ describe("startHeroVisual", () => {
     expect(hero.calls).toEqual(["run", "dispose"])
   })
 
-  test("failure while loading cannot revive a late scene", async () => {
+  test("a failed import never activates a later mount", async () => {
     const hero = setup()
     hero.onscreen(true)
-    hero.fail()
-    await hero.resolve(hero.scene)
+    await hero.reject()
+    hero.onscreen(false)
+    hero.onscreen(true)
+    expect(hero.loads()).toBe(1)
+    expect(hero.mounts()).toBe(0)
+    expect(hero.live).not.toContain(true)
+  })
+
+  test("context loss during mount disposes the new scene without showing it", async () => {
+    const hero = setup()
+    hero.onscreen(true)
+    await hero.resolve((fail) => {
+      fail()
+      return hero.scene
+    })
     expect(hero.calls).toEqual(["dispose"])
     expect(hero.live).toEqual([false])
   })
 
-  test("unmount before the chunk resolves disposes the late scene", async () => {
-    const hero = setup()
-    hero.stop()
-    await hero.resolve(hero.scene)
-    expect(hero.calls).toEqual(["dispose"])
-    expect(hero.live).toEqual([])
+  test("unmount cancels pending and deferred mounts", async () => {
+    for (const pending of [true, false]) {
+      const hero = setup()
+      hero.onscreen(true)
+      hero.onscreen(false)
+      if (!pending) await hero.resolve()
+      hero.stop()
+      if (pending) await hero.resolve()
+      hero.onscreen(true)
+      expect(hero.mounts()).toBe(0)
+      expect(hero.live).toEqual([])
+    }
   })
 
   test("unmount removes every listener and disposes once", async () => {
     const hero = setup()
-    await hero.resolve(hero.scene)
+    hero.onscreen(true)
+    await hero.resolve()
     hero.stop()
     hero.fail()
-    expect(hero.calls).toEqual(["dispose"])
+    expect(hero.calls).toEqual(["run", "dispose"])
     expect(hero.doc.count() + hero.media.count()).toBe(0)
     expect(hero.observing()).toBe(false)
   })

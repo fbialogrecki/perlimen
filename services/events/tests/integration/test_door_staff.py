@@ -4,13 +4,11 @@ from typing import Any
 import pytest
 from events.api import routes
 from events.domain.models import Event, EventAccessAuditLog, EventDoorStaff
-from events.main import app
 from fastapi.testclient import TestClient
+from services.events.tests.app import app, event_owner
 from sqlalchemy import func, select
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.orm import Session
-
-from events import users_client
 
 TOKEN_HEADERS = {"X-Threshold-Internal-Token": "test-internal-token"}
 MANAGER_HEADERS = {**TOKEN_HEADERS, "X-Threshold-User-Id": "user-1"}
@@ -40,21 +38,21 @@ def door_staff_users(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     by_username = {ref["username"]: ref["user_id"] for ref in refs.values()}
     active = set(refs)
 
-    def get_user(_settings: object, username: str) -> dict[str, str] | None:
+    def get_user(username: str) -> dict[str, str] | None:
         user_id = by_username.get(username.strip().lower())
         return refs.get(user_id) if user_id in active else None
 
-    def get_active(_settings: object, user_ids: list[str]) -> dict[str, dict[str, str]]:
+    def get_active(user_ids: list[str]) -> dict[str, dict[str, str]]:
         return {user_id: refs[user_id] for user_id in user_ids if user_id in active}
 
     monkeypatch.setattr(
-        users_client,
+        event_owner,
         "check_page_role",
-        lambda _settings, _page_id, user_id: "admin" if user_id == "user-1" else None,
+        lambda _page_id, user_id: "admin" if user_id == "user-1" else None,
     )
-    monkeypatch.setattr(users_client, "get_user_by_username", get_user)
-    monkeypatch.setattr(users_client, "get_active_user_refs", get_active)
-    monkeypatch.setattr(users_client, "notify_user", lambda *_args, **_kwargs: True)
+    monkeypatch.setattr(event_owner, "get_user_by_username", get_user)
+    monkeypatch.setattr(event_owner, "get_active_user_refs", get_active)
+    monkeypatch.setattr(event_owner, "notify_user", lambda *_args, **_kwargs: True)
     return {"refs": refs, "by_username": by_username, "active": active}
 
 

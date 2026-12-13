@@ -52,18 +52,3 @@ def test_guard_rejects_report_without_required_dependency(tmp_path: Path) -> Non
 
     assert result.returncode == 1
     assert "cryptography" in result.stderr
-
-
-def test_python_ci_audits_exported_project_dependencies() -> None:
-    workflow = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text()
-    normalized = " ".join(workflow.split())
-
-    assert (
-        "uv export --frozen --no-dev --no-emit-workspace --no-hashes "
-        "--format requirements.txt --output-file /tmp/perlimen-requirements.txt"
-    ) in normalized
-    assert (
-        "uvx --from pip-audit==2.10.1 pip-audit --strict --format json "
-        "--output /tmp/pip-audit.json -r /tmp/perlimen-requirements.txt"
-    ) in normalized
-    assert ("python3 ci/verify-pip-audit.py /tmp/pip-audit.json cryptography") in normalized

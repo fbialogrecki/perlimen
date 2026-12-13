@@ -1,6 +1,7 @@
 import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
+from services.social.tests.app import app
 from social.api import routes
 from social.domain.models import (
     EventAnnouncement,
@@ -10,12 +11,9 @@ from social.domain.models import (
     PostMention,
     SafetyAuditLog,
     SafetyReport,
-    UserBlock,
     utc_now,
 )
-from social.main import app
 from social.mentions import extract_mention_candidates
-from social.nats_server import apply_user_block_event
 from sqlalchemy import event, select
 from sqlalchemy.orm import Session
 
@@ -32,35 +30,6 @@ USER_2_HEADERS = {
     "X-Threshold-Username": "warper",
     "X-Threshold-Display-Name": "Warper",
 }
-
-
-def _block(session: Session, *, blocked_username: str = "warper") -> None:
-    """user-1 blocks user-2, the way the users service propagates it."""
-    apply_user_block_event(
-        session,
-        {
-            "action": "blocked",
-            "blocker_user_id": "user-1",
-            "blocker_username": "nightcrawler",
-            "blocked_user_id": "user-2",
-            "blocked_username": blocked_username,
-        },
-    )
-    session.commit()
-
-
-def test_healthz() -> None:
-    client = TestClient(app)
-    response = client.get("/healthz")
-    assert response.status_code == 200
-    assert response.json() == {"status": "ok", "service": "social"}
-
-
-def test_readyz_checks_database(session: Session) -> None:
-    client = TestClient(app)
-    response = client.get("/readyz")
-    assert response.status_code == 200
-    assert response.json() == {"status": "ok", "service": "social"}
 
 
 def test_social_reads_require_internal_token(session: Session) -> None:
@@ -580,7 +549,7 @@ def test_post_auto_resolves_mentions_and_emits_user_notification(
     client = TestClient(app)
     notifications: list[dict[str, object]] = []
 
-    async def fake_resolve_profile(_settings: object, handle: str) -> dict[str, str]:
+    def fake_resolve_profile(_kind: str, handle: str) -> dict[str, str]:
         assert handle == "warper"
         return {
             "target_type": "user",
@@ -591,7 +560,7 @@ def test_post_auto_resolves_mentions_and_emits_user_notification(
             "recipient_user_id": "user-2",
         }
 
-    async def fake_resolve_event(_settings: object, slug: str) -> dict[str, str]:
+    def fake_resolve_event(slug: str) -> dict[str, str]:
         assert slug == "rave-night"
         return {
             "target_type": "event",
@@ -601,12 +570,14 @@ def test_post_auto_resolves_mentions_and_emits_user_notification(
             "target_url": "/events/rave-night",
         }
 
-    async def fake_create_notification(_settings: object, **kwargs: object) -> None:
-        notifications.append(kwargs)
-
-    monkeypatch.setattr(routes, "resolve_profile_or_page_mention", fake_resolve_profile)
-    monkeypatch.setattr(routes, "resolve_event_mention", fake_resolve_event)
-    monkeypatch.setattr(routes, "create_notification", fake_create_notification)
+    monkeypatch.setattr(
+        app.state.social_owner,
+        "mention",
+        lambda kind, handle: (
+            fake_resolve_event(handle) if kind == "event" else fake_resolve_profile(kind, handle)
+        ),
+    )
+    monkeypatch.setattr(app.state.social_owner, "notify", notifications.append)
 
     response = client.post(
         "/v1/posts",
@@ -640,7 +611,7 @@ def test_post_auto_resolves_mentions_and_emits_user_notification(
         {
             "recipient_user_id": "user-2",
             "actor_user_id": "user-1",
-            "event_type": "mention.created",
+            "type": "mention.created",
             "target_type": "post",
             "target_id": post["id"],
             "target_url": f"/posts/{post['id']}",
@@ -661,10 +632,10 @@ def test_unknown_mention_target_rejects_post(
 ) -> None:
     client = TestClient(app)
 
-    async def missing_profile(_settings: object, handle: str) -> None:
+    def missing_profile(_kind: str, handle: str) -> None:
         return None
 
-    monkeypatch.setattr(routes, "resolve_profile_or_page_mention", missing_profile)
+    monkeypatch.setattr(app.state.social_owner, "mention", missing_profile)
 
     response = client.post(
         "/v1/posts",
@@ -681,7 +652,7 @@ def test_comment_auto_resolves_mentions(session: Session, monkeypatch: pytest.Mo
     post = _create_post(client)
     notifications: list[dict[str, object]] = []
 
-    async def fake_resolve_profile(_settings: object, handle: str) -> dict[str, str]:
+    def fake_resolve_profile(_kind: str, handle: str) -> dict[str, str]:
         return {
             "target_type": "user",
             "target_id": "user-2",
@@ -691,11 +662,8 @@ def test_comment_auto_resolves_mentions(session: Session, monkeypatch: pytest.Mo
             "recipient_user_id": "user-2",
         }
 
-    async def fake_create_notification(_settings: object, **kwargs: object) -> None:
-        notifications.append(kwargs)
-
-    monkeypatch.setattr(routes, "resolve_profile_or_page_mention", fake_resolve_profile)
-    monkeypatch.setattr(routes, "create_notification", fake_create_notification)
+    monkeypatch.setattr(app.state.social_owner, "mention", fake_resolve_profile)
+    monkeypatch.setattr(app.state.social_owner, "notify", notifications.append)
 
     response = client.post(
         f"/v1/posts/{post['id']}/comments",
@@ -716,9 +684,7 @@ def test_comment_auto_resolves_mentions(session: Session, monkeypatch: pytest.Mo
             "end_index": 13,
         }
     ]
-    mention_notifications = [
-        item for item in notifications if item["event_type"] == "mention.created"
-    ]
+    mention_notifications = [item for item in notifications if item["type"] == "mention.created"]
     assert mention_notifications[0]["target_type"] == "comment"
     assert mention_notifications[0]["target_id"] == comment["id"]
 
@@ -726,7 +692,7 @@ def test_comment_auto_resolves_mentions(session: Session, monkeypatch: pytest.Mo
 def test_mass_mentions_are_limited(session: Session, monkeypatch: pytest.MonkeyPatch) -> None:
     client = TestClient(app)
 
-    async def fake_resolve_profile(_settings: object, handle: str) -> dict[str, str]:
+    def fake_resolve_profile(_kind: str, handle: str) -> dict[str, str]:
         return {
             "target_type": "user",
             "target_id": f"id-{handle}",
@@ -736,7 +702,7 @@ def test_mass_mentions_are_limited(session: Session, monkeypatch: pytest.MonkeyP
             "recipient_user_id": f"id-{handle}",
         }
 
-    monkeypatch.setattr(routes, "resolve_profile_or_page_mention", fake_resolve_profile)
+    monkeypatch.setattr(app.state.social_owner, "mention", fake_resolve_profile)
     body = " ".join(f"@user{i}" for i in range(11))
 
     response = client.post("/v1/posts", headers=USER_HEADERS, json={"body": body})
@@ -895,7 +861,7 @@ def test_block_prevents_comments_mentions_and_notifications_for_blocker(session:
     client = TestClient(app)
     post = _create_post(client, "block-owned post")
 
-    _block(session)
+    app.state.social_owner.blocked.add(("user-1", "user-2"))
 
     blocked_comment = client.post(
         f"/v1/posts/{post['id']}/comments",
@@ -916,37 +882,6 @@ def test_block_prevents_comments_mentions_and_notifications_for_blocker(session:
 
     visible_post = client.get(f"/v1/posts/{post['id']}", headers=USER_HEADERS).json()
     assert visible_post["comment_count"] == 0
-
-
-def test_user_block_projection_events_update_local_enforcement_table(session: Session) -> None:
-    apply_user_block_event(
-        session,
-        {
-            "action": "blocked",
-            "blocker_user_id": "user-1",
-            "blocker_username": "nightcrawler",
-            "blocked_user_id": "user-2",
-            "blocked_username": "warper",
-        },
-    )
-    session.commit()
-
-    block = session.scalar(select(UserBlock).where(UserBlock.blocker_user_id == "user-1"))
-    assert block is not None
-    assert block.blocker_username == "nightcrawler"
-    assert block.blocked_user_id == "user-2"
-
-    apply_user_block_event(
-        session,
-        {
-            "action": "unblocked",
-            "blocker_user_id": "user-1",
-            "blocked_user_id": "user-2",
-        },
-    )
-    session.commit()
-
-    assert session.scalar(select(UserBlock).where(UserBlock.blocker_user_id == "user-1")) is None
 
 
 def test_comment_votes_and_viewer_state(session: Session) -> None:
@@ -1118,7 +1053,6 @@ def test_anonymize_removes_votes_and_emoji(session: Session) -> None:
     group = session.scalar(select(Group).where(Group.slug == "techno-warsaw"))
     assert group is not None
     membership = GroupMembership(group_id=group.id, user_id="user-1")
-    block = UserBlock(blocker_user_id="user-1", blocked_user_id="user-2")
     mention = PostMention(
         post_id=post["id"],
         mention_type="profile",
@@ -1146,10 +1080,9 @@ def test_anonymize_removes_votes_and_emoji(session: Session) -> None:
     authored_post = session.get(Post, post["id"])
     assert authored_post is not None
     authored_post.media_asset_ids = ["asset-owned-by-user-1"]
-    session.add_all([membership, block, mention, report, audit])
+    session.add_all([membership, mention, report, audit])
     session.commit()
     membership_id = membership.id
-    block_id = block.id
     mention_id = mention.id
     report_id = report.id
     audit_id = audit.id
@@ -1176,7 +1109,6 @@ def test_anonymize_removes_votes_and_emoji(session: Session) -> None:
     assert deleted_post.author_user_id == "deleted-user"
     assert deleted_post.media_asset_ids == []
     assert session.get(GroupMembership, membership_id) is None
-    assert session.get(UserBlock, block_id) is None
     assert scrubbed_mention.target_id is None
     assert scrubbed_mention.target_handle == "deleted-user"
     assert scrubbed_mention.display_name == "Deleted User"
@@ -1343,7 +1275,7 @@ def test_reports_for_post_and_comment_are_visible_to_content_owner(session: Sess
 def test_blocked_user_cannot_comment_or_mention_blocker(session: Session) -> None:
     client = TestClient(app)
     post = _create_post(client)
-    _block(session, blocked_username="replyguy")
+    app.state.social_owner.blocked.add(("user-1", "user-2"))
 
     comment = client.post(
         f"/v1/posts/{post['id']}/comments", headers=USER_2_HEADERS, json={"body": "blocked"}
@@ -1364,7 +1296,7 @@ def test_blocked_user_cannot_comment_or_mention_blocker(session: Session) -> Non
 def test_blocked_user_cannot_add_blocker_mention_by_edit(
     session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    async def _resolve(_settings: object, handle: str) -> dict[str, str | None] | None:
+    def _resolve(_kind: str, handle: str) -> dict[str, str | None] | None:
         if handle == "nightcrawler":
             return {
                 "mention_type": "user",
@@ -1376,9 +1308,9 @@ def test_blocked_user_cannot_add_blocker_mention_by_edit(
             }
         return None
 
-    monkeypatch.setattr(routes, "resolve_profile_or_page_mention", _resolve)
+    monkeypatch.setattr(app.state.social_owner, "mention", _resolve)
     client = TestClient(app)
-    _block(session)
+    app.state.social_owner.blocked.add(("user-1", "user-2"))
     blocked_post = client.post(
         "/v1/posts", headers=USER_2_HEADERS, json={"body": "plain post"}
     ).json()
@@ -1464,10 +1396,7 @@ def test_comment_fanout_requests_notification(session: Session, monkeypatch: obj
     client = TestClient(app)
     calls: list[dict[str, object]] = []
 
-    async def fake_create_notification(_settings: object, **payload: object) -> None:
-        calls.append(payload)
-
-    monkeypatch.setattr("social.api.routes.create_notification", fake_create_notification)
+    monkeypatch.setattr(app.state.social_owner, "notify", calls.append)
 
     post = client.post("/v1/posts", headers=USER_HEADERS, json={"body": "notify me"}).json()
     response = client.post(
@@ -1481,7 +1410,7 @@ def test_comment_fanout_requests_notification(session: Session, monkeypatch: obj
         {
             "recipient_user_id": "user-1",
             "actor_user_id": "user-2",
-            "event_type": "comment.created",
+            "type": "comment.created",
             "target_type": "post",
             "target_id": post["id"],
             "target_url": f"/posts/{post['id']}",

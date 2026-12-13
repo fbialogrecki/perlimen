@@ -3,6 +3,7 @@ import { NextIntlClientProvider } from "next-intl"
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime"
 import { renderToStaticMarkup } from "react-dom/server"
 
+import { testProvider } from "@/i18n/client-catalog.fixture"
 import { SettingsForm } from "../settings-form"
 import en from "../../../../messages/en.json"
 import pl from "../../../../messages/pl.json"
@@ -12,7 +13,7 @@ const router = { bfcacheId: "test", push() {}, refresh() {}, replace() {}, back(
 function render(messages = en) {
   return renderToStaticMarkup(
     <AppRouterContext.Provider value={router}>
-      <NextIntlClientProvider locale="en" timeZone="UTC" messages={messages}>
+      <NextIntlClientProvider {...testProvider(messages, "settings")}>
         <SettingsForm
           initial={{
             username: "Żaba_92",

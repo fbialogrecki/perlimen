@@ -1,11 +1,11 @@
 from typing import Any
 
 from fastapi.testclient import TestClient
+from services.users.tests.app import app
 from sqlalchemy import event
 from sqlalchemy.engine import Connection
 from sqlalchemy.orm import Session
 from users.domain.models import ApplicationUser, ConsumerProfile
-from users.main import app
 
 TOKEN_HEADERS = {"X-Threshold-Internal-Token": "test-internal-token"}
 ACTIVE_ONE = "11111111-1111-4111-8111-111111111111"

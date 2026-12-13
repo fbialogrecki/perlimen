@@ -96,7 +96,7 @@ export function EventForm({ pages, event }: { pages: ManagedPage[]; event?: Perl
 
   const secret = event?.location_mode === "secret_location"
   const currentPoster = event?.poster_media_asset_id && draft.poster_media_asset_id
-    ? mediaDerivativeUrl(event.poster_media_asset_id, "post_1280")
+    ? mediaDerivativeUrl(event.poster_media_asset_id, "post_480")
     : null
 
   return (

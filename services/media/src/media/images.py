@@ -43,48 +43,51 @@ def _validate_dimensions(image: Image.Image) -> None:
         raise InvalidImageError("image dimensions are too large")
 
 
-def _webp_bytes(image: Image.Image, *, size: tuple[int, int], crop_square: bool = False) -> bytes:
+def _webp_bytes(frame: Image.Image) -> bytes:
     output = BytesIO()
-    if crop_square:
-        frame = ImageOps.fit(image, size, method=Image.Resampling.LANCZOS)
-    else:
-        image.thumbnail(size, Image.Resampling.LANCZOS)
-        frame = image
-    frame = frame.convert("RGB")
+    if frame.mode != "RGB":
+        frame = frame.convert("RGB")
     frame.save(output, format="WEBP", quality=86, method=6)
     return output.getvalue()
+
+
+def _derivatives(image: Image.Image, context: str) -> dict[str, bytes]:
+    if context in {"user_avatar", "page_avatar"}:
+        if image.format == "JPEG":
+            image.draft(None, (512, 512))
+        return {
+            f"avatar_{size}": _webp_bytes(
+                ImageOps.fit(image, (size, size), method=Image.Resampling.LANCZOS)
+            )
+            for size in (512, 256)
+        }
+    if context in {"post_image", "event_poster"}:
+        # Pillow computes the exact aspect ratio before asking libjpeg for
+        # a reduced decode. Keep some headroom for the final Lanczos pass.
+        gap = 1.25 if image.format == "JPEG" else 2.0
+        image.thumbnail((1280, 1280), Image.Resampling.LANCZOS, reducing_gap=gap)
+        large = _webp_bytes(image)
+        image.thumbnail((480, 480), Image.Resampling.LANCZOS)
+        return {"post_1280": large, "post_480": _webp_bytes(image)}
+    raise InvalidImageError("unsupported media asset context")
 
 
 def process_image(path: Path, declared_content_type: str, context: str) -> ProcessedImage:
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("error", DecompressionBombWarning)
-            image = Image.open(path)
-            _validate_dimensions(image)
-            original_width, original_height = image.size
-            detected_content_type = _CONTENT_TYPES_BY_FORMAT.get(image.format or "")
-            image.load()
+            with Image.open(path) as image:
+                _validate_dimensions(image)
+                width, height = image.size
+                content_type = _CONTENT_TYPES_BY_FORMAT.get(image.format or "")
+                if content_type is None:
+                    raise InvalidImageError("unsupported image format")
+                if content_type != declared_content_type:
+                    raise InvalidImageError("declared content type does not match image bytes")
+                derivatives = _derivatives(image, context)
     except (DecompressionBombError, DecompressionBombWarning) as exc:
         raise InvalidImageError("image dimensions are too large") from exc
     except (UnidentifiedImageError, OSError) as exc:
         raise InvalidImageError("invalid image bytes") from exc
 
-    if detected_content_type is None:
-        raise InvalidImageError("unsupported image format")
-    if detected_content_type != declared_content_type:
-        raise InvalidImageError("declared content type does not match image bytes")
-
-    derivatives: dict[str, bytes] = {}
-    if context in {"user_avatar", "page_avatar"}:
-        derivatives["avatar_512"] = _webp_bytes(image, size=(512, 512), crop_square=True)
-        derivatives["avatar_256"] = _webp_bytes(image, size=(256, 256), crop_square=True)
-    elif context in {"post_image", "event_poster"}:
-        derivatives["post_1280"] = _webp_bytes(image, size=(1280, 1280))
-        derivatives["post_480"] = _webp_bytes(image, size=(480, 480))
-
-    return ProcessedImage(
-        content_type=detected_content_type,
-        width=original_width,
-        height=original_height,
-        derivatives=derivatives,
-    )
+    return ProcessedImage(content_type, width, height, derivatives)

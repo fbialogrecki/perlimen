@@ -5,22 +5,13 @@ description = "Perlimen media service"
 requires-python = ">=3.13"
 dependencies = [
   "alembic>=1.17",
-  "boto3>=1.42",
+  "anyio>=4",
   "fastapi>=0.124",
-  "httpx>=0.28",
-  "opentelemetry-api>=1.42.1",
-  "opentelemetry-distro>=0.63b1",
-  "opentelemetry-exporter-otlp>=1.42.1",
-  "opentelemetry-instrumentation-fastapi>=0.63b1",
-  "opentelemetry-instrumentation-httpx>=0.63b1",
-  "opentelemetry-instrumentation-logging>=0.63b1",
-  "opentelemetry-instrumentation-psycopg>=0.63b1",
   "pillow>=12.0",
   "psycopg[binary]>=3.2",
   "python-multipart>=0.0.20",
   "sqlalchemy>=2.0",
   "perlimen-common",
-  "uvicorn[standard]>=0.38",
 ]
 
 [tool.uv.sources]

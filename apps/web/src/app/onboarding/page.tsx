@@ -32,7 +32,7 @@ export default async function OnboardingPage({
   const t = await getTranslations("onboarding")
 
   return (
-    <AuthShell>
+    <AuthShell scope="onboarding">
       <div className="@container w-full max-w-3xl">
         <h1 className="animate-rise font-display text-[min(12cqi,4.5rem)] leading-[0.9]">
           {t("title")}

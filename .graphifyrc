@@ -1,0 +1,6 @@
+# Include the product overview, systemd deployment and web styles in semantic extraction.
+language.adoc=.md
+language.service=.txt
+language.timer=.txt
+language.in=.txt
+language.css=.txt

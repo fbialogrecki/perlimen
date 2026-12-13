@@ -2,12 +2,11 @@ import asyncio
 from datetime import timedelta
 
 from fastapi.testclient import TestClient
-from pytest import MonkeyPatch
+from services.users.tests.app import app
 from sqlalchemy import select
 from sqlalchemy.orm import Session
-from users.account_erasure import account_erasure_worker, run_account_erasure_jobs
+from users.account_erasure import ErasureStages, account_erasure_worker, run_account_erasure_jobs
 from users.domain.models import AccountErasureJob, ApplicationUser, UserSession, utc_now
-from users.main import app
 
 from users import main_dependencies
 
@@ -53,29 +52,26 @@ def test_delete_me_persists_job_and_immediately_fences_account(session: Session)
 
 def test_erasure_job_retries_from_checkpoint_after_restart_and_is_idempotent(
     session: Session,
-    monkeypatch: MonkeyPatch,
 ) -> None:
     client, user_id = _register()
     assert client.delete("/v1/me").status_code == 202
     calls: list[str] = []
     events_available = False
 
-    def social(_settings: object, _user_id: str) -> None:
+    def social(_user_id: str) -> None:
         calls.append("social")
 
-    def events(_settings: object, _user_id: str, _artist_profile_ids: list[str]) -> None:
+    def events(_user_id: str, _artist_profile_ids: list[str]) -> None:
         calls.append("events")
         if not events_available:
             raise RuntimeError("temporary failure")
 
-    def media(_settings: object, _user_id: str) -> None:
+    def media(_user_id: str) -> None:
         calls.append("media")
 
-    monkeypatch.setattr("users.account_erasure.anonymize_social_author", social)
-    monkeypatch.setattr("users.account_erasure.erase_events_account", events)
-    monkeypatch.setattr("users.account_erasure.erase_media_assets", media)
+    stages = ErasureStages(social, events, media)
 
-    assert run_account_erasure_jobs(main_dependencies.session_factory, max_jobs=1) == 1
+    assert run_account_erasure_jobs(app.state.sessions["users"], stages=stages, max_jobs=1) == 1
     session.expire_all()
     job = session.scalar(select(AccountErasureJob).where(AccountErasureJob.user_id == user_id))
     assert job is not None
@@ -89,13 +85,14 @@ def test_erasure_job_retries_from_checkpoint_after_restart_and_is_idempotent(
     session.close()
     assert (
         run_account_erasure_jobs(
-            main_dependencies.session_factory,
+            app.state.sessions["users"],
+            stages=stages,
             max_jobs=1,
             now=utc_now() + timedelta(hours=1),
         )
         == 1
     )
-    with main_dependencies.session_factory() as restarted_session:
+    with app.state.sessions["users"]() as restarted_session:
         restarted_job = restarted_session.scalar(
             select(AccountErasureJob).where(AccountErasureJob.user_id == user_id)
         )
@@ -109,7 +106,8 @@ def test_erasure_job_retries_from_checkpoint_after_restart_and_is_idempotent(
     assert calls == ["social", "events", "events", "media"]
     assert (
         run_account_erasure_jobs(
-            main_dependencies.session_factory,
+            app.state.sessions["users"],
+            stages=stages,
             max_jobs=1,
             now=utc_now() + timedelta(hours=2),
         )
@@ -120,27 +118,25 @@ def test_erasure_job_retries_from_checkpoint_after_restart_and_is_idempotent(
 
 def test_worker_processes_a_persisted_job_immediately_on_startup(
     session: Session,
-    monkeypatch: MonkeyPatch,
 ) -> None:
     client, user_id = _register()
     assert client.delete("/v1/me").status_code == 202
-    monkeypatch.setattr("users.account_erasure.anonymize_social_author", lambda *_args: None)
-    monkeypatch.setattr("users.account_erasure.erase_events_account", lambda *_args: None)
-    monkeypatch.setattr("users.account_erasure.erase_media_assets", lambda *_args: None)
+    stages = ErasureStages(lambda _: None, lambda *_: None, lambda _: None)
 
     async def run_worker_until_complete() -> None:
         stop = asyncio.Event()
         task = asyncio.create_task(
             account_erasure_worker(
-                main_dependencies.session_factory,
+                app.state.sessions["users"],
                 main_dependencies.settings,
                 stop,
+                stages=stages,
             )
         )
         try:
             for _ in range(500):
                 await asyncio.sleep(0.01)
-                with main_dependencies.session_factory() as worker_session:
+                with app.state.sessions["users"]() as worker_session:
                     job = worker_session.scalar(
                         select(AccountErasureJob).where(AccountErasureJob.user_id == user_id)
                     )
@@ -158,7 +154,7 @@ def test_worker_processes_a_persisted_job_immediately_on_startup(
             await task
 
     asyncio.run(run_worker_until_complete())
-    with main_dependencies.session_factory() as verification_session:
+    with app.state.sessions["users"]() as verification_session:
         user = verification_session.get(ApplicationUser, user_id)
         assert user is not None
         assert user.status == "deleted"

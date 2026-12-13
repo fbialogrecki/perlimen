@@ -1,47 +1,30 @@
-# auth-gateway
+# Perlimen operator gateway
 
-Thin internal/admin edge service for Perlimen Authentik-backed SSO flows.
+The optional gateway verifies Authentik bearer tokens for operators. The public
+release omits it. The Users module handles public registration and login with
+HttpOnly session cookies.
 
-This service is not product-auth for public Perlimen users. Public register/login/session flows belong to product-auth in `users` and use custom UI + HttpOnly cookies.
+## Configuration
 
-Current scope:
-
-- `/healthz`
-- `/readyz`
-- `/me` requiring a Bearer token issued by Authentik
-- Authentik JWKS/JWT validation
-- user context propagation
-- standalone: NATS request/reply to `users.current_profile.v1`
-- optional Lite gateway: HTTP `POST /users/internal/v1/operator-identity`
-
-Intended boundary:
-
-- internal/admin/backend service access: Authentik OIDC/JWT through `auth-gateway`
-- product user access: `users` product-auth session, no Authentik dependency in public login/register
-
-## Optional Lite configuration
-
-The Lite launcher does not start this service. If testing operator SSO, run the existing
-`auth_gateway.main:app` process separately on loopback, with only synthetic accounts and
-an isolated issuer. Do not expose it through the product BFF.
+Install the optional package with `uv sync --frozen --no-dev --group operator`.
+Keep `auth_gateway.main:app` on loopback and outside the product web backend.
+For tests, use synthetic accounts and an isolated issuer.
 
 | Setting | Value |
 | --- | --- |
-| `THRESHOLD_USERS_TRANSPORT` | `http` |
-| `THRESHOLD_USERS_BASE_URL` | `http://127.0.0.1:<lite-api-port>/users` |
-| `THRESHOLD_INTERNAL_TOKEN` | The same private token as the isolated Lite API, supplied server-side |
+| `THRESHOLD_USERS_BASE_URL` | `http://127.0.0.1:<api-port>/users` |
+| `THRESHOLD_INTERNAL_TOKEN` | Same server-side token as the private API |
 | `THRESHOLD_AUTHENTIK_ISSUER` and `THRESHOLD_AUTHENTIK_JWKS_URL` | Issuer and signing keys of the operator-only application |
-| `THRESHOLD_AUTHENTIK_AUDIENCE` | The dedicated admin application's expected `aud` value (required in HTTP mode) |
+| `THRESHOLD_AUTHENTIK_AUDIENCE` | Dedicated operator application's required `aud` value |
 
-Use a dedicated Authentik application/provider, not a client or audience shared with any
-other application. Require an operator-only application policy that denies non-operators
-before token issuance. Check with both an allowed operator and a non-operator in the isolated
-IdP before enabling the gateway; keep the gateway off if either result is wrong. The gateway
-verifies signature, issuer, expiry and audience; a matching `aud` proves the target application,
-not group membership. Access policy is enforced at issuance, not rechecked on each `/me` call.
+Use a dedicated Authentik application and provider. Enforce operator membership
+before issuing a token. Test both an allowed operator and a denied ordinary
+account before enabling the gateway. The gateway checks signature, issuer,
+expiry and audience. The audience identifies the application. Group membership
+is checked at issuance and can change before the token expires.
 
-`GET /me` confirms the verified `subject`, `email` and `username` over the private token-guarded
-Lite route and returns those fields with `status: authenticated`. It never forwards the bearer,
-sets cookies, writes product data or confers product permissions. The same email and username
-remain available for ordinary registration. Standalone deployment configuration and the legacy
-NATS profile contract are unchanged.
+`GET /me` confirms the verified subject, email and username through the private
+`POST /users/internal/v1/operator-identity` route and returns those fields with
+`status: authenticated`. The gateway never forwards the bearer, sets cookies,
+writes product data or confers product permissions. Ordinary registration can
+use the same email and username. Health endpoints are `/healthz` and `/readyz`.

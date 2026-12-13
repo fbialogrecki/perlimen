@@ -1,8 +1,8 @@
 from fastapi.testclient import TestClient
-from pytest import MonkeyPatch
+from services.users.tests.app import app
 from sqlalchemy import select
 from sqlalchemy.orm import Session
-from users.account_erasure import run_account_erasure_jobs
+from users.account_erasure import ErasureStages, run_account_erasure_jobs
 from users.domain.models import (
     ApplicationUser,
     AuthAuditLog,
@@ -21,9 +21,6 @@ from users.domain.models import (
     SecretLocationPayload,
     UserSession,
 )
-from users.main import app
-
-from users import main_dependencies
 
 
 def _get_authenticated_client(
@@ -82,14 +79,14 @@ def test_internal_profile_routes_require_internal_token(session: Session) -> Non
     onboarding_payload = {"city": "Berlin", "preferred_scenes": "Techno"}
 
     missing_profile = client.post("/internal/v1/current-profile", json=profile_payload)
-    assert missing_profile.status_code == 401
+    assert missing_profile.status_code == 404
 
-    allowed_profile = client.post(
+    profile_with_token = client.post(
         "/internal/v1/current-profile",
         headers={"X-Threshold-Internal-Token": "test-internal-token"},
         json=profile_payload,
     )
-    assert allowed_profile.status_code == 200
+    assert profile_with_token.status_code == 404
 
     missing_onboarding = client.put(
         f"/internal/v1/users/{user_id}/onboarding-preferences",
@@ -179,23 +176,14 @@ def test_post_me_artist_invalid_links(session: Session) -> None:
     assert response.status_code == 422
 
 
-def test_delete_me_gdpr(session: Session, monkeypatch: MonkeyPatch) -> None:
+def test_delete_me_gdpr(session: Session) -> None:
     client, user_id = _get_authenticated_client(session, "delete@example.test", "deleteuser")
     _, other_user_id = _get_authenticated_client(session, "other@example.test", "otheruser")
     erasure_calls: list[tuple[str, str]] = []
-    monkeypatch.setattr(
-        "users.account_erasure.anonymize_social_author",
-        lambda _settings, called_user_id: erasure_calls.append(("social", called_user_id)),
-    )
-    monkeypatch.setattr(
-        "users.account_erasure.erase_events_account",
-        lambda _settings, called_user_id, _artist_profile_ids: erasure_calls.append(
-            ("events", called_user_id)
-        ),
-    )
-    monkeypatch.setattr(
-        "users.account_erasure.erase_media_assets",
-        lambda _settings, called_user_id: erasure_calls.append(("media", called_user_id)),
+    stages = ErasureStages(
+        social=lambda uid: erasure_calls.append(("social", uid)),
+        events=lambda uid, _: erasure_calls.append(("events", uid)),
+        media=lambda uid: erasure_calls.append(("media", uid)),
     )
 
     # Add artist profile & preferences to check they aren't completely broken
@@ -324,7 +312,7 @@ def test_delete_me_gdpr(session: Session, monkeypatch: MonkeyPatch) -> None:
     # Perform DELETE /v1/me
     response = client.delete("/v1/me")
     assert response.status_code == 202
-    assert run_account_erasure_jobs(main_dependencies.session_factory, max_jobs=1) == 1
+    assert run_account_erasure_jobs(app.state.sessions["users"], stages=stages, max_jobs=1) == 1
 
     # Verify the cookies are cleared/deleted
     # Standard FastAPI TestClient keeps cookies unless cleared or response deleted them

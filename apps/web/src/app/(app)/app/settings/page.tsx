@@ -4,6 +4,7 @@ import { getTranslations } from "next-intl/server"
 import { SettingsForm, type SettingsInitial } from "@/components/settings/settings-form"
 import { EmptyState } from "@/components/ui/empty-state"
 import { PageHeader } from "@/components/ui/page-header"
+import { ClientMessages } from "@/i18n/client-messages"
 import { getNotificationPreferences, me } from "@/lib/auth/product-auth"
 import { notificationPreferenceLoad } from "@/lib/notification-preferences"
 
@@ -73,7 +74,9 @@ export default async function SettingsPage() {
     <div className="mx-auto flex max-w-4xl flex-col gap-6">
       <PageHeader title={t("title")} subtitle={t("subtitle")} />
 
-      <SettingsForm initial={initial} notificationPreferences={preferences} />
+      <ClientMessages scope="settings">
+        <SettingsForm initial={initial} notificationPreferences={preferences} />
+      </ClientMessages>
     </div>
   )
 }

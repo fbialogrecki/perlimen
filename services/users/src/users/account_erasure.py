@@ -4,7 +4,6 @@ from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from functools import partial
 from uuid import uuid4
 
 from sqlalchemy import delete, or_, select, update
@@ -30,10 +29,7 @@ from users.domain.models import (
     UserSession,
     utc_now,
 )
-from users.events_client import erase_events_account
-from users.media_client import erase_media_assets
 from users.settings import Settings
-from users.social_client import anonymize_social_author
 
 logger = logging.getLogger(__name__)
 
@@ -320,18 +316,12 @@ def run_account_erasure_jobs(
     factory: sessionmaker[Session],
     *,
     settings: Settings | None = None,
-    stages: ErasureStages | None = None,
+    stages: ErasureStages,
     max_jobs: int = 10,
     now: datetime | None = None,
 ) -> int:
     run_at = now or utc_now()
     worker_settings = settings or Settings()
-    if stages is None:
-        stages = ErasureStages(
-            social=partial(anonymize_social_author, worker_settings),
-            events=partial(erase_events_account, worker_settings),
-            media=partial(erase_media_assets, worker_settings),
-        )
     processed = 0
     for _ in range(max_jobs):
         claim = _claim_next_job(
@@ -357,7 +347,7 @@ async def account_erasure_worker(
     settings: Settings,
     stop: asyncio.Event,
     *,
-    stages: ErasureStages | None = None,
+    stages: ErasureStages,
 ) -> None:
     while not stop.is_set():
         try:

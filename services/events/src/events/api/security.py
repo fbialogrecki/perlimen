@@ -1,4 +1,3 @@
-from collections import defaultdict, deque
 from typing import Annotated
 
 from events.main_dependencies import settings
@@ -8,18 +7,12 @@ from perlimen_common.api_security import (
     CurrentUser as CurrentUser,
 )
 from perlimen_common.api_security import (
-    check_internal_token,
-    check_write_quota,
+    RateLimiter,
     current_user_from_headers,
+    require_internal_token,
 )
 
-_write_attempts: dict[str, deque[float]] = defaultdict(deque)
-
-
-def require_internal_token(
-    token: Annotated[str | None, Header(alias="X-Threshold-Internal-Token")] = None,
-) -> None:
-    check_internal_token(settings.perlimen_internal_token, token)
+_write_quota = RateLimiter()
 
 
 def require_current_user(
@@ -32,13 +25,12 @@ def require_current_user(
 
 
 def require_write_quota(user: Annotated[CurrentUser, Depends(require_current_user)]) -> None:
-    check_write_quota(
-        _write_attempts,
-        user_id=user.user_id,
+    _write_quota.check(
+        user.user_id,
         count=settings.write_rate_limit_count,
         window_seconds=settings.write_rate_limit_window_seconds,
     )
 
 
 def reset_write_quota_for_tests() -> None:
-    _write_attempts.clear()
+    _write_quota.clear()

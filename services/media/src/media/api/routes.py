@@ -2,38 +2,31 @@ import logging
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Annotated
-from urllib.parse import unquote
 
-from botocore.exceptions import ClientError  # type: ignore[import-untyped]
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from anyio import CapacityLimiter, to_thread
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from media.api.schemas import (
     AccountErasureRequest,
     AccountErasureResponse,
-    MediaAssetCreate,
     MediaAssetRead,
     MediaAssetValidationRead,
-    StorageConfigRead,
 )
-from media.api.security import require_internal_token, require_user_id
+from media.api.security import require_user_id
 from media.domain.models import AccountErasureTombstone, MediaAsset, MediaDerivative
-from media.images import InvalidImageError, process_image
 from media.main_dependencies import get_object_storage, get_session, get_upload_storage, settings
 from media.storage import ObjectStorage
 from media.uploads import parse_multipart_upload, stream_request_to_file, validate_content_length
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session, selectinload
 
+from perlimen_common.api_security import require_internal_token
+
 router = APIRouter()
-legacy_router = APIRouter()
 logger = logging.getLogger(__name__)
+MEDIA_BUCKET = "lite-local"
+# Keep a single pixel buffer in flight while leaving the API loop responsive.
+_IMAGE_WORKERS = CapacityLimiter(1)
 _OWNER_WRITE_FENCE_SEED = 42002
-
-
-def _safe_asset_path(asset_path: str) -> bool:
-    if not asset_path.startswith("assets/"):
-        return False
-    segments = asset_path.split("/")
-    return all(unquote(segment) not in {".", ".."} for segment in segments)
 
 
 def _acquire_owner_write_lock(*, owner_user_id: str, session: Session) -> None:
@@ -70,10 +63,6 @@ def _delete_object_if_present(*, storage: ObjectStorage, bucket: str, key: str) 
         storage.delete_object(bucket=bucket, key=key)
     except KeyError:
         return
-    except ClientError as exc:
-        if exc.response.get("Error", {}).get("Code") in {"NoSuchKey", "404", "NotFound"}:
-            return
-        raise
 
 
 def _create_asset_record(
@@ -89,7 +78,7 @@ def _create_asset_record(
     asset = MediaAsset(
         owner_user_id=owner_user_id,
         context=context,
-        bucket=settings.s3_bucket,
+        bucket=MEDIA_BUCKET,
         original_key="",
         content_type=content_type,
         size_bytes=size_bytes,
@@ -113,30 +102,6 @@ def _rollback_failed_upload(
             storage.delete_object(bucket=bucket, key=key)
         except Exception:
             logger.warning("Failed to delete media upload object during rollback", exc_info=True)
-
-
-@legacy_router.post(
-    "/v1/assets",
-    response_model=MediaAssetRead,
-    status_code=status.HTTP_201_CREATED,
-    dependencies=[Depends(require_internal_token)],
-)
-def create_asset(
-    payload: MediaAssetCreate,
-    owner_user_id: Annotated[str, Depends(require_user_id)],
-    session: Annotated[Session, Depends(get_session)],
-) -> MediaAsset:
-    asset = _create_asset_record(
-        owner_user_id=owner_user_id,
-        context=payload.context,
-        content_type=payload.content_type,
-        size_bytes=payload.size_bytes,
-        checksum_sha256=payload.checksum_sha256,
-        session=session,
-    )
-    session.commit()
-    session.refresh(asset)
-    return asset
 
 
 @router.post(
@@ -168,8 +133,16 @@ async def upload_asset(
             raise HTTPException(status_code=422, detail="unsupported media asset context")
         if upload.content_type not in settings.allowed_image_content_types:
             raise HTTPException(status_code=422, detail="unsupported image content type")
+        from media.images import InvalidImageError, process_image
+
         try:
-            processed = process_image(upload.file_path, upload.content_type, upload.context)
+            processed = await to_thread.run_sync(
+                process_image,
+                upload.file_path,
+                upload.content_type,
+                upload.context,
+                limiter=_IMAGE_WORKERS,
+            )
         except InvalidImageError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
@@ -216,10 +189,10 @@ async def upload_asset(
             _rollback_failed_upload(
                 session=session,
                 storage=storage,
-                bucket=settings.s3_bucket,
+                bucket=MEDIA_BUCKET,
                 object_keys=cleanup_keys,
             )
-            if isinstance(exc, (ClientError, OSError)):
+            if isinstance(exc, OSError):
                 raise HTTPException(status_code=503, detail="media storage unavailable") from exc
             raise
         loaded_asset = session.get(
@@ -230,20 +203,6 @@ async def upload_asset(
         if loaded_asset is None:
             raise HTTPException(status_code=500, detail="asset not found after upload")
         return loaded_asset
-
-
-@legacy_router.get(
-    "/v1/config/storage",
-    response_model=StorageConfigRead,
-    dependencies=[Depends(require_internal_token)],
-)
-def storage_config() -> StorageConfigRead:
-    return StorageConfigRead(
-        bucket=settings.s3_bucket,
-        region=settings.s3_region,
-        endpoint_configured=bool(settings.s3_endpoint_url),
-        path_style=settings.s3_path_style,
-    )
 
 
 @router.get(
@@ -306,23 +265,3 @@ def erase_account_data(
         session.delete(asset)
     session.commit()
     return AccountErasureResponse()
-
-
-@legacy_router.get(
-    "/media/assets/{asset_path:path}", dependencies=[Depends(require_internal_token)]
-)
-def read_asset_object(
-    asset_path: str,
-    storage: Annotated[ObjectStorage, Depends(get_object_storage)],
-) -> Response:
-    if not _safe_asset_path(asset_path):
-        raise HTTPException(status_code=404, detail="asset not found")
-    try:
-        body, content_type = storage.get_object(bucket=settings.s3_bucket, key=asset_path)
-    except KeyError:
-        raise HTTPException(status_code=404, detail="asset not found") from None
-    except ClientError as exc:
-        if exc.response.get("Error", {}).get("Code") in {"NoSuchKey", "404"}:
-            raise HTTPException(status_code=404, detail="asset not found") from exc
-        raise HTTPException(status_code=503, detail="media storage unavailable") from exc
-    return Response(content=body, media_type=content_type)

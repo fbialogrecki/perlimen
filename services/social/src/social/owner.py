@@ -1,6 +1,8 @@
-"""In-process owner port used by the composed Social router, never by standalone."""
+"""In-process owner port used by the composed Social router."""
 
 from typing import Protocol
+
+from fastapi import Request
 
 
 class SocialOwner(Protocol):
@@ -15,5 +17,6 @@ class SocialOwner(Protocol):
     def notify(self, payload: dict[str, object]) -> None: ...
 
 
-def get_social_owner() -> SocialOwner | None:
-    return None
+def get_social_owner(request: Request) -> SocialOwner:
+    owner: SocialOwner = request.app.state.social_owner
+    return owner

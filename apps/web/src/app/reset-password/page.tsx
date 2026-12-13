@@ -18,7 +18,7 @@ export default async function ResetPasswordPage({
 }) {
   const { token } = await searchParams
   return (
-    <AuthShell>
+    <AuthShell scope="utility">
       <ResetPasswordForm token={token ?? null} />
     </AuthShell>
   )

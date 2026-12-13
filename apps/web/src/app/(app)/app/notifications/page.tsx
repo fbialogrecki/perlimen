@@ -4,6 +4,7 @@ import { getTranslations } from "next-intl/server"
 import { NotificationInbox } from "@/components/notifications/notification-inbox"
 import { EmptyState } from "@/components/ui/empty-state"
 import { PageHeader } from "@/components/ui/page-header"
+import { ClientMessages } from "@/i18n/client-messages"
 import { listNotifications, type NotificationItem } from "@/lib/auth/product-auth"
 
 function asNotifications(body: unknown): NotificationItem[] {
@@ -24,7 +25,9 @@ export default async function NotificationsPage() {
     <div className="flex flex-col gap-5">
       <PageHeader title={t("title")} />
       {result?.status === 200 ? (
-        <NotificationInbox initialItems={asNotifications(result.body)} />
+        <ClientMessages scope="notifications">
+          <NotificationInbox initialItems={asNotifications(result.body)} />
+        </ClientMessages>
       ) : (
         <EmptyState
           tone="error"

@@ -1,4 +1,4 @@
-"""Serve the Lite API on loopback with sanitized diagnostics."""
+"""Serve the Perlimen API on loopback with sanitized diagnostics."""
 
 import logging
 import sys
@@ -23,7 +23,7 @@ def main() -> None:
             log_config=None,
         )
     except Exception:
-        logging.getLogger(__name__).error("Lite API startup failed")
+        logging.getLogger(__name__).error("Perlimen API startup failed")
         raise SystemExit(1) from None
 
 

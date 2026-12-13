@@ -1,19 +1,21 @@
 import json
-from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
-import auth_gateway.main as main
 import httpx
 import jwt
-import nats
 import pytest
 from auth_gateway import users_client
-from auth_gateway.main import app
 from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi.testclient import TestClient
 from jwt.algorithms import RSAAlgorithm
 
-from perlimen_common.auth import Principal
+with pytest.MonkeyPatch.context() as patch:
+    patch.setenv("THRESHOLD_INTERNAL_TOKEN", "test-internal-token")
+    patch.setenv("THRESHOLD_AUTHENTIK_AUDIENCE", "perlimen-admin-test")
+    patch.delenv("THRESHOLD_AUTHENTIK_ISSUER", raising=False)
+    import auth_gateway.main as main
+
+app = main.app
 
 
 def test_healthz() -> None:
@@ -36,103 +38,12 @@ def test_me_fails_closed_when_auth_validation_is_not_configured() -> None:
     assert response.json() == {"detail": "auth validation is not configured"}
 
 
-@dataclass
-class FakeJwtVerifier:
-    def verify(self, token: str) -> Principal:
-        assert token == "smoke"
-        return Principal(subject="ak-subject", email="ada@example.test", username="ada")
-
-
-@dataclass
-class FakeUsersProfileClient:
-    transport = "nats"
-
-    async def current_profile(
-        self,
-        *,
-        subject: str,
-        email: str | None,
-        username: str | None,
-    ) -> dict[str, object]:
-        assert subject == "ak-subject"
-        assert email == "ada@example.test"
-        assert username == "ada"
-        return {
-            "user": {
-                "id": "user-1",
-                "authentik_subject": subject,
-                "email": email,
-                "username": username,
-            },
-            "consumer_profile": {
-                "id": "profile-1",
-                "display_name": "Ada",
-                "bio": None,
-            },
-            "onboarding_preferences": {
-                "id": "prefs-1",
-                "city": "Wroclaw",
-                "preferred_scenes": "electronic,live",
-            },
-        }
-
-
-def test_main_passes_internal_token_without_changing_nats_transport(monkeypatch) -> None:
-    captured: dict[str, object] = {}
-    monkeypatch.setenv("THRESHOLD_INTERNAL_TOKEN", "test-internal-token")
-    monkeypatch.setattr(
-        main,
-        "UsersProfileClient",
-        lambda **kwargs: captured.update(kwargs) or FakeUsersProfileClient(),
-    )
-
-    main._build_users_profile_client(main.Settings(users_transport="nats"))
-
-    assert captured["transport"] == "nats"
-    assert captured["internal_token"] == "test-internal-token"
-
-
-def test_me_returns_application_profile_from_users(monkeypatch) -> None:  # type: ignore[no-untyped-def]
-    monkeypatch.setattr(main, "jwt_verifier", FakeJwtVerifier())
-    monkeypatch.setattr(main, "users_profile_client", FakeUsersProfileClient(), raising=False)
-    client = TestClient(app)
-
-    response = client.get("/me", headers={"Authorization": "Bearer smoke"})
-
-    assert response.status_code == 200
-    assert response.json() == {
-        "status": "authenticated",
-        "subject": "ak-subject",
-        "email": "ada@example.test",
-        "username": "ada",
-        "profile": {
-            "user": {
-                "id": "user-1",
-                "authentik_subject": "ak-subject",
-                "email": "ada@example.test",
-                "username": "ada",
-            },
-            "consumer_profile": {
-                "id": "profile-1",
-                "display_name": "Ada",
-                "bio": None,
-            },
-            "onboarding_preferences": {
-                "id": "prefs-1",
-                "city": "Wroclaw",
-                "preferred_scenes": "electronic,live",
-            },
-        },
-    }
-
-
 def test_http_gateway_requires_admin_audience_not_product_cookie(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("THRESHOLD_INTERNAL_TOKEN", "test-internal-token")
     issuer = "http://127.0.0.1:3801/admin/"
     config = main.Settings(
-        users_transport="http",
         users_base_url="http://127.0.0.1:3800/users",
         authentik_issuer=issuer,
         authentik_jwks_url=f"{issuer}jwks/",
@@ -163,10 +74,6 @@ def test_http_gateway_requires_admin_audience_not_product_cookie(
         requests.append(request)
         return next(replies)
 
-    async def unexpected_broker(*args: object, **kwargs: object) -> None:
-        pytest.fail("HTTP gateway attempted a NATS connection")
-
-    monkeypatch.setattr(nats, "connect", unexpected_broker)
     http_client = httpx.AsyncClient
     monkeypatch.setattr(
         users_client.httpx,

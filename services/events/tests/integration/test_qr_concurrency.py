@@ -11,8 +11,8 @@ from events.domain.models import (
     EventGuestlistEntry,
     utc_now,
 )
-from events.main import app
 from fastapi.testclient import TestClient
+from services.events.tests.app import app, event_owner
 from sqlalchemy import event as sqlalchemy_event
 from sqlalchemy import func, select, text
 from sqlalchemy.dialects import postgresql
@@ -209,7 +209,7 @@ def test_serialized_mint_keeps_one_issued_token_and_locks_guest_row(
 def test_readd_locks_guest_before_revoking_tokens(
     session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("events.users_client.notify_user", lambda *_args, **_kwargs: True)
+    monkeypatch.setattr(event_owner, "notify_user", lambda *_args, **_kwargs: True)
     client = TestClient(app)
     added = client.post(
         "/v1/events/warehouse-signal/guestlist",

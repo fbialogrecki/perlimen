@@ -21,7 +21,7 @@ One maintainer, one NUC, one public modular monolith. Perlimen helps music commu
 ## Production
 
 - Public web on loopback 23300 → API 23800 → dedicated PostgreSQL 25432 and private local media. See `ops/systemd/perlimen-public-*`, [credentials](docs/runbooks/public-credentials.md) and [tunnel](docs/runbooks/cloudflare-tunnel.md). The NUC has no public ISP address. Only the host connector serves perlimen.com. Keep the separate cluster webhook away from production.
-- Keep `perlimen_lite`, its environment names, roles and database. Production runs this code. The separate synthetic Lite target and k3s are retired. Never wake them during routine work. Consult [legacy notes](docs/legacy-cluster.md) only for historical dependencies or recovery.
+- Keep `perlimen_lite`, its environment names, roles and database. Production runs this code. The separate synthetic Lite target and k3s are retired. Never wake them during routine work. See [compatibility identifiers](docs/rebranding.md).
 - Bitwarden Secrets Manager project `perlimen-public` owns production secrets. Sync to host+TPM2 systemd credentials at deployment only. No runtime BWS access. Keep internal tokens server-side. Never log secrets, hashes, reset tokens or private locations. Never commit credentials, private keys, tokens, rendered secrets or env files. Use dummy values in `.env.example`. Keep private operator values in ignored `ops/local.env`.
 - Verify the deployed revision, migration outcome, API health and readiness, public HTTPS and affected behavior. Check backup and recovery before data-sensitive operations.
 
@@ -44,12 +44,13 @@ One maintainer, one NUC, one public modular monolith. Perlimen helps music commu
 
 - Python 3.13, FastAPI, SQLAlchemy, Alembic, Ruff and strict mypy. Keep routes and domain functions simple. Follow `services/<svc>/src/<pkg>/` layout and service-level tests. Share through `libs/py` only for real duplication. Prefer standard tools and existing patterns. Avoid speculative abstractions, compatibility shims, unrelated churn, service mesh, saga frameworks, multi-cloud or managed-only replacements for core OSS. Comment sparingly to explain why.
 - Users owns identity, profiles, Pages, follows and blocks. Social owns groups, posts, comments, votes, emoji, Feed and safety. Events owns events, follows and boosts. Media owns uploads, validation and WebP derivatives. Owners authorize access. Keep database sessions and joins within a domain, use SQL for relational work and cross boundaries through contracts.
-- Follow the [backend contract](docs/perlimen-lite-backend.md) for private router prefixes, per-schema roles and migrations. Use JSON over HTTPS externally. The monolith needs no NATS or CNPG. Keep GET /healthz and /readyz. Ship migrations inside the package as `<pkg>:migrations`. Build Alembic Config and logging in consistent migrate.py modules. Reserve alembic.ini for CLI use.
+- Follow the [backend contract](docs/backend.md) for private router prefixes, per-schema roles and migrations. Use JSON over HTTPS externally. The monolith needs no NATS or CNPG. Keep GET /healthz and /readyz. Ship migrations inside the package as `<pkg>:migrations`. Build Alembic Config and logging in consistent migrate.py modules. Reserve alembic.ini for CLI use.
 
 ## Checks
 
-Use [Taskfile.yml](Taskfile.yml) from the root (`go-task --list`). Run `go-task` with the relevant target.
+Use direct commands from [README.adoc](README.adoc) and the [local runbook](docs/runbooks/development.md). No production data in tests.
 
 - Review text diffs, inspect changed screens, reproduce bugs and verify fixes. Preserve anonymous access. Prefer focused existing tests, adding regression coverage for likely gaps. Avoid duplicate, speculative and text-only assertions.
 - Check failure paths for auth, sessions, secrets and integrity. Test both sides of changed contracts. Smoke-test migrations on a disposable DB. Broaden for shared changes or insufficient focused checks.
-- Targets include `web:audit`, `web:lint`, `web:typecheck`, `web:test`, `web:build`, `py:lint`, `py:typecheck`, `py:test`, `service:test SERVICE=users` (also service:lint and service:dev), `repo:secret-scan` and full `check`. CI runs on main.
+- From the root run `uv run --frozen ruff check .`, `uv run --frozen mypy .` or `uv run --frozen pytest <paths>`. In apps/web use `bun test`, `bunx tsc --noEmit`, `bun run lint`, `bun audit` and `bun run build`.
+- After pushing, run `python3 -I ci/deploy/release.py ship "$(git rev-parse HEAD)"` from the exact published checkout. It waits for GitHub Actions and handles activation and recovery. Resolve in-scope failures and recheck the new revision. For repeated failures diagnose the cause before retrying. Deploy only the current green main using [the release runbook](docs/release-and-deploy.md). Use `python3 ops/doctor.py` to check the release, CI, backup and public site. Stop if a migration or rollback is unsafe.

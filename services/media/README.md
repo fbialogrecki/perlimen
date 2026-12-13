@@ -1,9 +1,5 @@
-# Perlimen media service
+# Perlimen media
 
-FastAPI service for image metadata and the SeaweedFS/S3-backed media pipeline.
-
-MVP boundaries:
-- owns `MediaAsset` metadata and backend-generated object keys,
-- reads S3 runtime settings from OpenBao/ESO materialized env vars,
-- never accepts client-controlled bucket or object keys,
-- later slices add binary upload, validation, and WebP derivatives.
+The monolith owns asset keys, private originals and WebP derivatives. The API validates
+bounded multipart uploads and retains metadata in the media schema. Access checks use
+the owning modules before reading local files. Back up the database and media together.
