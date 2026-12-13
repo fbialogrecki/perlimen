@@ -164,6 +164,8 @@ sequenceDiagram
 
 ## Email
 
+On the public NUC, the optional production-only API drop-in uses `smtp.resend.com:587` with STARTTLS, a sending key from BWS via systemd and verified `perlimen.com` links. The base unit has no mail credential or remote egress. Synthetic Lite is restricted to local capture. See [production SMTP](runbooks/public-credentials.md#optional-public-smtp).
+
 `users` sends product-auth email (verification, password reset) through Resend SMTP at `smtp.resend.com:587` with STARTTLS. Host, port, security mode and timeout are in `users-config`. `ExternalSecret/users-email` reads enabled, username, password, sender and public web host from OpenBao `threshold/users/email`; the users Deployment consumes that Secret through optional `envFrom`. ESO synchronizes in Argo's wave -1 before the users rollout. With no Secret, SMTP remains off by default; after provisioning, real register/verify/reset delivery still requires a maintainer smoke.
 
 ## Public Tunnel

@@ -18,7 +18,12 @@ class SyncTest(unittest.TestCase):
             sync["project_id"]([record, record])
         rows = [dict(key=k, value=secrets.token_hex(32), projectId=project) for k in sync["KEYS"]]
         self.assertEqual(set(sync["select"](rows, project)), sync["KEYS"])
+        smtp = dict(key=sync["SMTP"], value="re_" + secrets.token_hex(18), projectId=project)
+        self.assertEqual(sync["select"]([*rows, smtp], project)[sync["SMTP"]], smtp["value"])
         for invalid in [
+            [*rows, dict(smtp, key="UNRELATED")],
+            [*rows, dict(smtp, value=secrets.token_hex(32))],
+            [*rows, smtp, smtp],
             rows[:-1],
             [*rows, rows[0]],
             [dict(rows[0], projectId=str(uuid4())), *rows[1:]],
@@ -35,3 +40,6 @@ class SyncTest(unittest.TestCase):
                 sync["install"](dict.fromkeys(sync["KEYS"], "test"), root)
             self.assertEqual((root / "current").readlink(), Path("old"))
             self.assertEqual({p.name for p in root.iterdir()}, {"old", "current"})
+            (root / "old" / sync["SMTP"]).touch()
+            with self.assertRaisesRegex(ValueError, "remove an installed SMTP"):
+                sync["install"](dict.fromkeys(sync["KEYS"], "test"), root)

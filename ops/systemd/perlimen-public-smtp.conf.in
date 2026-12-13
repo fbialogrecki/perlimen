@@ -1,0 +1,6 @@
+# Install only after a BWS sync and authenticated STARTTLS check.
+[Service]
+LoadCredentialEncrypted=THRESHOLD_SMTP_PASSWORD:/etc/credstore.encrypted/perlimen-public/current/THRESHOLD_SMTP_PASSWORD
+Environment=THRESHOLD_SMTP_ENABLED=true THRESHOLD_SMTP_HOST=smtp.resend.com THRESHOLD_SMTP_PORT=587
+Environment=THRESHOLD_SMTP_SECURITY=starttls THRESHOLD_SMTP_USERNAME=resend THRESHOLD_SMTP_FROM=no-reply@perlimen.com
+IPAddressAllow=@RESEND_IPV4@

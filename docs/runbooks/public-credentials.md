@@ -9,6 +9,12 @@ Bitwarden Secrets Manager (BWS) is the recovery source. The offline copy for sys
 
 A refresh does not rotate passwords in PostgreSQL or reload running services. Coordinate actual rotations with the consumer before restarting; replacing a pepper can invalidate existing password verification. Previous encrypted generations are retained for deliberate rollback. On replacement hardware or a TPM policy change, authenticate to BWS again and re-encrypt there; copying the old ciphertext alone does not restore access. Test recovery before accepting real accounts.
 
+## Optional public SMTP
+
+Keep the 14 baseline credentials. The only optional extra in `perlimen-public` is `THRESHOLD_SMTP_PASSWORD`, a Resend **sending-only** key scoped to `perlimen.com`. Do not reuse the Resend CLI administrator key. Use a short-lived, project-only writer for enrollment, verify the value through the reader and revoke the writer. Never put the key in command arguments, a shell history, a build or a log. The installer refuses to drop an existing mail credential.
+
+Check sending verification and disable both click and open tracking in Resend before sending auth links. Deploy the production SMTP guard in the monolith before enabling mail. After sync and an authenticated STARTTLS check, render `ops/systemd/perlimen-public-smtp.conf.in` as `/etc/systemd/system/perlimen-public-api.service.d/50-resend.conf` with `@RESEND_IPV4@` replaced by only the verified public IPv4 addresses of `smtp.resend.com`, space separated. Keep the base deny-all policy and loopback. Refresh the allowlist if provider addresses change; these are IP permissions, not a port filter. Run `systemctl daemon-reload`, restart `perlimen-public-api.service`, then start `perlimen-public-web.service` and check API readiness, public login and real delivery. To roll back, remove only that drop-in and repeat the reload and service steps. Do not remove the BWS value or rotate unrelated credentials.
+
 ## Local production start (no ingress)
 
 For the separately authorized public route and boot activation, see [Active NUC origin](cloudflare-tunnel.md#active-nuc-origin). The steps below are only the prerequisite local check, not an isolation procedure for an already public host.
@@ -29,4 +35,4 @@ curl -qfsS --noproxy '*' -H 'Host: perlimen.com' http://127.0.0.1:23300/login -o
 sudo ss -ltn 'sport = :23300 or sport = :23800 or sport = :25432'
 ```
 
-Startup orders PostgreSQL, one-shot migrations, API readiness and web readiness. A successful one-shot exits. Expect only IPv4 loopback listeners. API calls require the internal token; browser mutations require `Origin: https://perlimen.com`. SMTP is disabled. Local HTTP probes do not prove external HTTPS or mail delivery. Stop with `sudo systemctl stop perlimen-public-{web,api,db}.service` in Bash. Do not enable boot startup, publish a route or start the connector as part of this check.
+Startup orders PostgreSQL, one-shot migrations, API readiness and web readiness. A successful one-shot exits. Expect only IPv4 loopback listeners. API calls require the internal token; browser mutations require `Origin: https://perlimen.com`. SMTP is disabled unless the separate drop-in is installed. Local HTTP probes do not prove external HTTPS or mail delivery. Stop with `sudo systemctl stop perlimen-public-{web,api,db}.service` in Bash. Do not enable boot startup, publish a route or start the connector as part of this check.

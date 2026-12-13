@@ -38,6 +38,7 @@ from perlimen_lite.database import DOMAINS, endpoint, engine_for, migration_conf
 from perlimen_lite.events import LiteEventOwners
 from perlimen_lite.media_access import local_asset_lookup, media_access_router
 from perlimen_lite.media_storage import LocalMediaStorage
+from perlimen_lite.smtp import validate_smtp
 from perlimen_lite.social import LiteSocialOwner
 from social import main_dependencies as social
 from users import main_dependencies as users
@@ -92,8 +93,7 @@ def create_app() -> FastAPI:
         consumer.use_local_media(lookup)
     media.settings.s3_bucket = "lite-local"
     media.settings.upload_temp_dir = str(media_root)
-    if users.settings.smtp_enabled and users.settings.smtp_host not in {"127.0.0.1", "localhost"}:
-        raise ValueError("Lite SMTP requires an isolated local sender")
+    validate_smtp(users.settings)
 
     social_owner = LiteSocialOwner(factories["users"], factories["events"])
 
