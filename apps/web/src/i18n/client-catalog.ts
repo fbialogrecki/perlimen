@@ -1,7 +1,6 @@
 import type { Messages } from "next-intl"
 
-export type AuthScope = "login" | "utility" | "onboarding"
-export type ClientScope = AuthScope | "root" | "public" | "app" |
+export type ClientScope = "login" | "utility" | "onboarding" | "root" | "public" | "app" |
   "settings" | "notifications" | "organizerPages" | "eventEditor" | "eventAccess" | "eventUpdates"
 
 // Nested next-intl providers replace their parent's messages. Keep each

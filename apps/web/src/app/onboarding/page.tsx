@@ -5,6 +5,7 @@ import { redirect } from "next/navigation"
 import { auth } from "@/auth"
 import { AuthShell } from "@/components/auth/auth-shell"
 import { OnboardingWizard } from "@/components/onboarding/onboarding-wizard"
+import { ClientMessages } from "@/i18n/client-messages"
 import {
   authenticatedHref,
   loginHref,
@@ -32,7 +33,7 @@ export default async function OnboardingPage({
   const t = await getTranslations("onboarding")
 
   return (
-    <AuthShell scope="onboarding">
+    <AuthShell>
       <div className="@container w-full max-w-3xl">
         <h1 className="animate-rise font-display text-[min(12cqi,4.5rem)] leading-[0.9]">
           {t("title")}
@@ -41,10 +42,12 @@ export default async function OnboardingPage({
           {t("subtitle")}
         </p>
         <div className="mt-8 animate-rise [animation-delay:160ms]">
-          <OnboardingWizard
-            defaultNickname={session.user.username ?? ""}
-            callbackUrl={safeCallback}
-          />
+          <ClientMessages scope="onboarding">
+            <OnboardingWizard
+              defaultNickname={session.user.username ?? ""}
+              callbackUrl={safeCallback}
+            />
+          </ClientMessages>
         </div>
       </div>
     </AuthShell>

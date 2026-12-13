@@ -3,6 +3,7 @@ import { getTranslations } from "next-intl/server"
 
 import { AuthShell } from "@/components/auth/auth-shell"
 import { ResetPasswordForm } from "@/components/auth/reset-password-form"
+import { ClientMessages } from "@/i18n/client-messages"
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("authUtility.metadata")
@@ -18,8 +19,10 @@ export default async function ResetPasswordPage({
 }) {
   const { token } = await searchParams
   return (
-    <AuthShell scope="utility">
-      <ResetPasswordForm token={token ?? null} />
+    <AuthShell>
+      <ClientMessages scope="utility">
+        <ResetPasswordForm token={token ?? null} />
+      </ClientMessages>
     </AuthShell>
   )
 }

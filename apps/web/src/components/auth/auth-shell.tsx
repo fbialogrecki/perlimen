@@ -3,11 +3,9 @@ import Link from "next/link"
 import type { ReactNode } from "react"
 
 import { LocaleSwitcher } from "@/components/i18n/locale-switcher"
-import type { AuthScope } from "@/i18n/client-catalog"
-import { ClientMessages } from "@/i18n/client-messages"
 
-/** The frame shared by login, register, reset, verify and onboarding. */
-export async function AuthShell({ children, scope }: { children: ReactNode; scope?: AuthScope }) {
+// The root 404 shares this frame. Importing form providers here also loads their chunk on the landing page.
+export async function AuthShell({ children }: { children: ReactNode }) {
   const t = await getTranslations("landing")
   return (
     <main className="relative isolate flex min-h-svh flex-col overflow-hidden bg-pitch text-raw-white">
@@ -29,7 +27,7 @@ export async function AuthShell({ children, scope }: { children: ReactNode; scop
         <LocaleSwitcher />
       </header>
       <div className="mx-auto flex w-full max-w-6xl flex-1 items-center justify-center px-5 py-8 sm:px-10 sm:py-12">
-        {scope ? <ClientMessages scope={scope}>{children}</ClientMessages> : children}
+        {children}
       </div>
       <footer className="mx-auto flex w-full max-w-6xl flex-wrap justify-between gap-3 px-5 py-6 text-sm text-muted sm:px-10">
         <span>{t("footer")}</span>

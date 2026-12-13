@@ -5,6 +5,7 @@ import { redirect } from "next/navigation"
 import { auth } from "@/auth"
 import { AuthCard } from "@/components/auth/auth-card"
 import { AuthShell } from "@/components/auth/auth-shell"
+import { ClientMessages } from "@/i18n/client-messages"
 import { authenticatedHref } from "@/lib/auth/routing"
 import { safeInternalHref } from "@/lib/safe-href"
 
@@ -26,8 +27,10 @@ export default async function LoginPage({
   if (session?.user) redirect(authenticatedHref(session, safeCallback))
 
   return (
-    <AuthShell scope="login">
-      <AuthCard initialMode="login" callbackUrl={safeCallback} />
+    <AuthShell>
+      <ClientMessages scope="login">
+        <AuthCard initialMode="login" callbackUrl={safeCallback} />
+      </ClientMessages>
     </AuthShell>
   )
 }

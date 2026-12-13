@@ -6,6 +6,7 @@ import { FontPreload } from "@/app/fonts/preload"
 import { auth } from "@/auth"
 import { AuthCard } from "@/components/auth/auth-card"
 import { AuthShell } from "@/components/auth/auth-shell"
+import { ClientMessages } from "@/i18n/client-messages"
 import { authenticatedHref } from "@/lib/auth/routing"
 import { safeInternalHref } from "@/lib/safe-href"
 
@@ -27,9 +28,11 @@ export default async function RegisterPage({
   if (session?.user) redirect(authenticatedHref(session, safeCallback))
 
   return (
-    <AuthShell scope="login">
+    <AuthShell>
       <FontPreload name="ibm-plex-mono-latin-600-normal" />
-      <AuthCard initialMode="register" callbackUrl={safeCallback} />
+      <ClientMessages scope="login">
+        <AuthCard initialMode="register" callbackUrl={safeCallback} />
+      </ClientMessages>
     </AuthShell>
   )
 }
