@@ -10,18 +10,18 @@
 
 ## Purpose of this file
 
-This is the **project context to load before working in this repository**: what Perlimen is,
-how it is built, which service owns which data, and what the deployed system does.
+Use this document for project context, implemented features and their intended contracts.
+For current production behavior, check the deployed revision and the relevant runtime evidence.
 
-It records **current shipped state only**. Plans, target designs, open questions, acceptance
-checklists and TODOs are deliberately absent and are not tracked in this repository; working
-rules for agents live in `AGENTS.md`, operational procedures in `docs/`. Two consequences follow:
+Keep plans, open questions and TODOs outside this document. See AGENTS.md for engineering
+rules and docs/ for operating procedures. When investigating a feature:
 
-- Everything written here can be relied on as a description of what exists today.
-- If a behavior is not described here, it is not built. Absence is information.
+- Compare its contract with the implementation and tests. Report any mismatch.
+- A missing entry leaves implementation status unknown. Check source before deciding.
+- Distinguish code in the repository from behavior verified on the public NUC.
 
-Within that scope it is the source of truth for product behavior, API contracts, the data
-model, privacy, security and service ownership boundaries.
+The public modular monolith is the sole production target. “Lite” in code and contracts
+denotes its shared runtime. The separate synthetic instance and standalone cluster are retired.
 
 ## How to read this file
 
@@ -351,23 +351,23 @@ service.
 
 ### 6.1 Runtime
 
-- One single-node k3s cluster, namespace `threshold`. Argo CD app-of-apps: root Application
-  `threshold-root` tracks `infra/argocd` on `main`; the ApplicationSet `threshold-services`
-  deploys `web`, `auth-gateway`, `users`, `social`, `media` and `events`.
-- One Kustomize overlay, `infra/kustomize/overlays/local`. Each service has a
-  `NetworkPolicy` in `infra/kustomize/base/<service>/networkpolicy.yaml`.
-- PostgreSQL via CloudNativePG, one cluster per service (`users-postgres`, `social-postgres`,
-  `events-postgres`, `media-postgres`). Migrations run as Argo CD sync hook Jobs
-  (`python -m <svc>.migrate`).
-- Object storage: SeaweedFS S3 (bucket `threshold-media`). Messaging: NATS Core.
-- Secrets: OpenBao, synced by External Secrets Operator.
-- The cluster runs on one NUC host. Woodpecker, Harbor, OpenBao and Authentik also run in
-  it; OpenBao, Harbor and Authentik are installed outside Argo CD.
+- Production runs on the NUC under systemd. The standalone Next.js web, modular FastAPI
+  backend and dedicated PostgreSQL instance listen on loopback ports 23300, 23800 and
+  25432 respectively. Private media stays on local storage. Secrets originate in the
+  perlimen-public BWS project and are delivered as encrypted systemd credentials.
+- The retired standalone topology remains in source for historical reference. Its single
+  k3s node used namespace threshold, Argo CD root threshold-root, ApplicationSet
+  threshold-services and the local Kustomize overlay. Each product service had its
+  own CNPG cluster and Argo sync migration Job. SeaweedFS, NATS, OpenBao/ESO, Woodpecker,
+  Harbor and Authentik belonged to this topology. See [legacy notes](docs/legacy-cluster.md).
+- The separate synthetic Lite deployment and its pull timer are disabled. Keep the
+  shared Python package, environment keys and database roles used by production.
+- Check service health separately from external reachability.
 - Public access: the NUC system connector forwards `perlimen.com` to the production web on
   `127.0.0.1:23300`. The separate `hooks.perlimen.com` rule still targets the cluster's
   webhook-only proxy and does not reach the monolith. The k3s connector is inactive.
 
-The opt-in local backend (`perlimen_lite.main:app`) mounts the four product routers under
+The shared modular backend (`perlimen_lite.main:app`) mounts the four product routers under
 `/users`, `/social`, `/events` and `/media` behind the internal token. Users still authenticates
 product sessions. One dedicated PostgreSQL database holds four isolated schemas, each with
 a separate Alembic ledger, migration login and non-owner runtime login. Root readiness checks
@@ -394,12 +394,12 @@ the BFF also sends the internal token to the pinned loopback `/users` endpoint w
 
 - GitHub Actions `ci.yml` runs on pull requests and pushes to `main`; job `ci-ok` aggregates
   `changes`, `security`, `infra`, `containers`, `python` and `web`.
-- `deploy.yml` publishes on application/build-input pushes to `main`, not docs/`infra/` pushes.
-  After exact-SHA `ci-ok`, Woodpecker tags six Harbor images with that SHA and opens a digest PR.
-  Argo CD deploys on auto-merge. Reverting the digest PR does not reverse migrations.
-- The opt-in Lite timer trials the CI-green main tip in a separate checkout and a private network
-  namespace with only Web, API and PostgreSQL forwarded on host loopback. After readiness it rechecks
-  the same CI proof, then main; failed trials retain the healthy checkout and synthetic store.
+- Publish source directly to main. Check the actual NUC release and runtime separately.
+  See [production units](docs/runbooks/public-credentials.md) and [tunnel](docs/runbooks/cloudflare-tunnel.md).
+- The legacy deploy.yml workflow targeted six Harbor images and a digest PR after
+  exact-SHA CI. Its cluster webhook is offline. It cannot deploy the public monolith.
+- The retired Lite timer previously trialled CI-green main in a separate checkout and
+  network namespace with synthetic data. Its state is independent of production.
 
 ---
 
@@ -433,9 +433,9 @@ the BFF also sends the internal token to the pinned loopback `/users` endpoint w
 - Auth audit logs store keyed hashes of subject, IP and user agent, not raw values.
 - Account erasure (§3.12) deletes or anonymizes personal data across all four data services
   while keeping public thread integrity (authors become unlinked "Deleted User" labels).
-- Each CNPG cluster has Barman WAL and daily base backups. The public monolith has separate
+- Legacy CNPG used Barman WAL and daily base backups. The public monolith has separate
   daily PostgreSQL and media backups in an unencrypted local Borg repository. Both retain
-  14 days. See `docs/runbooks/backup-restore.md` for recovery and legacy host backups.
+  14 days by policy. The cluster backup gate is disabled. See `docs/runbooks/backup-restore.md` for recovery and legacy host backups.
 
 ---
 
@@ -582,7 +582,7 @@ search). Server env: `USERS_SERVICE_URL`, `SOCIAL_SERVICE_URL`, `EVENTS_SERVICE_
 - `AGENTS.md` — agent working rules, product constraints, commands; `apps/web/AGENTS.md` for web.
 - `README.adoc` — project overview, prerequisites, quick start.
 - `docs/architecture.md` — runtime platform, trust boundaries, design system notes.
-- `docs/release-and-deploy.md` — automatic main deployment, rollback, deploy pitfalls, token rotation.
+- `docs/release-and-deploy.md` — historical cluster deployment and rollback.
 - `docs/rebranding.md` — retained legacy `threshold` identifiers.
 - `docs/runbooks/` — backup/restore, Cloudflare tunnel, NetBird fwmark, observability
   alerting, OpenBao unseal, Woodpecker webhooks.

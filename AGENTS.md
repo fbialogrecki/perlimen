@@ -1,216 +1,55 @@
-# Perlimen Agent Guide
+# Perlimen
 
-Perlimen is a social and event-discovery platform for the music scene. The MVP proves the community, profiles, groups, public event pages, media pipeline, and moderation loop before ticketing, payments, mobile apps, DMs, or recommendation systems.
+One maintainer, one NUC, one public modular monolith. Perlimen helps music communities connect and discover events. Size changes, tests and operations to this MVP.
 
-This file is the active project briefing for coding agents: product scope, architecture rules, and implementation guidance. Keep it concise and update it in the same change that alters a convention.
+## Decide and deliver
 
-## Required task startup and skills
+- Thresh owns delivery. Automatically claim eligible Ready cards for Perlimen through Kanban. Check project, scope, dependencies and ownership first. Work only after a successful claim. Keep status accurate. Leave backlog, blocked and other projects' work alone.
+- Resolve technical choices, including dependencies, independently within scope. Use local tools, sudo, integration, publication and production changes as needed. Check target, current state and rollback first. Preserve user changes and working release, deployment and backup paths until replacements work end to end.
+- Get explicit confirmation for high-risk or destructive actions (e.g. deleting a database or backup, irreversible schema or credential changes). For unresolved decisions outside scope, finish independent work and list questions, options and recommendations in the final message. Avoid expiring interactive prompts. Silence grants no approval.
+- Handle small tasks directly. Delegate independent work and reviews when useful, including nested delegation. Pass goal, scope, files, checkout, base SHA, constraints, acceptance checks and expected evidence. Require results with diff or SHA, checks run, gaps and risks. Verify them before serial integration. Children inherit the same limits and may not expand their scope.
+- Readers may share a checkout. Give concurrent writers separate Git worktrees and disjoint ownership. Verify actual Git root, branch and base before writing. If isolation fails, serialize. Remove only finished, clean worktrees after verifying integration into main, including squash equivalence.
+- Thresh alone integrates, publishes and deploys delegated work. Default to one coherent commit per task on main and push directly without a routine PR. Respect task-specific limits, existing unpublished work and branch protection. Never force-push or bypass protection. Summarize checks in the commit. Keep logs, evidence, transcripts, reports and source copies out of Git.
+- Distinguish verified local work, commit, remote SHA, deployment and live checks. A push alone proves no deployment. State remaining gaps and blockers.
 
-- At task startup, read the specification header and section map, then only the sections relevant to the task. Use symbol search for a known endpoint or setting.
-- Always load the `graphify` skill and read the existing `graphify-out/graph.json`
-  at task startup, including for simple tasks. Inspect its structure and retrieve
-  task-relevant nodes and relationships; checking that the file exists is not
-  enough. Verify implementation decisions against current source files.
-- Automatic `graphify` use is strictly read-only. Never create, rebuild, update,
-  repair, cluster, export, or write graph files, sidecars, memories, or reflections
-  without an explicit user request for that operation. A missing or stale graph,
-  a coding request, or merely invoking the skill does not authorize graph writes.
-  Do not install tools or start watchers/hooks as part of automatic graph reading.
-  If a query command writes files or needs setup, traverse the JSON in memory.
-  These restrictions override the skill's default build/update/write workflow.
-- Before coding begins, including later in a conversation, automatically load
-  `ponytail` and apply its default `full` level unless the user selects another
-  level or opts out. Do not activate it for prose-only tasks.
-- These are explicit exceptions to any general manual-only skill policy:
-  `graphify` for required read-only startup and `ponytail` before coding.
-  Other skills require explicit user invocation. Resolve skills from the current
-  skill catalog; on this workstation they live under `~/.agents/skills/`.
-- If the specification, graph, or a required skill is missing or unreadable,
-  briefly report it and continue with available sources where possible. Do not
-  claim it was read or automatically create, install, or update it.
-- Reuse context already read in this task while files remain unchanged; do not
-  repeat startup on every follow-up message.
+## Context
 
-## How To Use This File
+- Read relevant nested instructions. Use the header and section map of [PROJECT_SPECIFICATION.md](PROJECT_SPECIFICATION.md) for implemented behavior and expected contracts (§3 features, §5.2 ownership). Search known symbols directly. Verify gaps against code, tests and runtime. Reuse unchanged context and refresh after integration, relevant edits or lost context.
+- Update the specification and its map with behavior, API, data, privacy, security or ownership changes. Keep plans, TODOs and open questions in ignored `docs/plans/`. Update [architecture](docs/architecture.md) with platform changes. Keep these rules current and under 20k characters. Fix recurring errors at their source before adding rules.
+- Choose relevant skills from the active catalog. Ponytail can guide simplicity. For broader dependency analysis, check freshness of ignored `graphify-out/graph.json` against Git and verify findings in source. Automatic Graphify use is read-only. Traverse JSON in memory if needed. No setup, watchers, writes, sidecars, rebuilds or exports without explicit request. Report relevant gaps and continue with available sources.
 
-- Treat `AGENTS.md` like code: keep it current and under 20k characters. Prefer exact commands over prose.
-- Put durable working rules here. Update `docs/architecture.md` when the platform changes. Scratch implementation notes go in `docs/plans/`, which git ignores.
-- The nearest nested `AGENTS.md` also applies. For `apps/web`, read `apps/web/AGENTS.md` before touching Next.js code.
+## Production
 
-## Repository Shape
+- Public web on loopback 23300 → API 23800 → dedicated PostgreSQL 25432 and private local media. See `ops/systemd/perlimen-public-*`, [credentials](docs/runbooks/public-credentials.md) and [tunnel](docs/runbooks/cloudflare-tunnel.md). The NUC has no public ISP address. Only the host connector serves perlimen.com. Keep the separate cluster webhook away from production.
+- Keep `perlimen_lite`, its environment names, roles and database. Production runs this code. The separate synthetic Lite target and k3s are retired. Never wake them during routine work. Consult [legacy notes](docs/legacy-cluster.md) only for historical dependencies or recovery.
+- Bitwarden Secrets Manager project `perlimen-public` owns production secrets. Sync to host+TPM2 systemd credentials at deployment only. No runtime BWS access. Keep internal tokens server-side. Never log secrets, hashes, reset tokens or private locations. Never commit credentials, private keys, tokens, rendered secrets or env files. Use dummy values in `.env.example`. Keep private operator values in ignored `ops/local.env`.
+- Verify the deployed revision, migration outcome, API health and readiness, public HTTPS and affected behavior. Check backup and recovery before data-sensitive operations.
 
-```text
-apps/web/                 Next.js app, Bun runtime/package manager
-services/auth-gateway/    Internal/admin SSO edge pattern and health checks
-services/users/           Product auth, sessions, profiles, pages, follows, canonical blocks
-services/social/          Groups, posts, comments, votes, emoji, feed, safety
-services/media/           Image upload, validation, SeaweedFS/S3, WebP derivatives
-services/events/          Event CRUD, public event read model, follow, boost
-libs/py/                  Shared Python helpers
-infra/                    Kustomize, Helm values, ArgoCD app-of-apps (ArgoCD tracks main)
-ops/                      Operator scripts: secret seeding, token rotation, backups
-docs/                     Architecture, release/deploy flow, runbooks
-PROJECT_SPECIFICATION.md  Shipped product, API, data, privacy and security behavior
-graphify-out/             Generated code graph (ignored)
-```
+## Product boundaries
 
-## Source Of Truth
+- Anonymous access covers landing, login, registration, password reset, email verification, privacy and direct `/events/[slug]`, `/u/[username]`, `/pages/[slug]` details. Require a product session elsewhere, including Feed, `/app/*`, catalog, groups, post links, prototypes and all interactions. Preserve SSR and Open Graph on public details.
+- Users owns email/password auth via the web BFF. Use Argon2id with project parameters and a pepper, HttpOnly Secure SameSite cookies and hashed session tokens server-side. QR check-in uses short-lived opaque, revocable, single-use, audience-scoped tokens validated server-side. Never accept static codes or raw IDs as proof.
+- Show a person's registration username in original case, without @ even for resolved mentions. No public real name or display_name. Pages retain names and slugs. Allow 3–30 characters from `A-Za-z0-9_.-` plus Polish diacritics only. Fold case and diacritics for uniqueness only in `services/users/src/users/domain/identity.py`. Never fold email diacritics.
+- Feed stays chronological. An optional switchable Focus Feed may show one card, explicit navigation, expandable discussion and compact view. No autoplay, infinite loop or opaque ranking. Boost means social support only. Use real data, honest empty states or hide metrics. Respect GDPR, minimize data, erase or anonymize while preserving thread integrity. No third-party trackers. Only privacy-aware self-hosted analytics.
+- Outside MVP unless requested: ticketing, payments, settlement, paid promotion, monetization, DMs, stories, friend graph, recommendations, user-created groups, mobile/PWA and public guestlist requests. Add admin UI only for a concrete role workflow.
 
-- Product, API, data, privacy, and security requirements live in `PROJECT_SPECIFICATION.md`.
-- That file records shipped behavior only. If it does not describe a behavior, that behavior is not built.
-- `Taskfile.yml` is the local and CI command contract.
-- This repository is the only one. `main` is both code history and ArgoCD desired state (`infra/`). Secrets live in OpenBao/ESO and Bitwarden, never in git; private operator values live in the ignored `ops/local.env`.
-- ArgoCD + Kustomize/Helm own local Kubernetes resources. Manual `kubectl apply` is only for reviewed bootstrap or emergency recovery.
-- Each deployable app should have one ArgoCD application or generated ApplicationSet entry.
-- Keep Cloudflare Tunnel for public access: the NUC has no public ISP address. `perlimen-public-cloudflared` routes `perlimen.com` to the production web on loopback, not Lite. Never run the k3s connector alongside it. The webhook stays cluster-only behind its separate rule. See `docs/runbooks/cloudflare-tunnel.md`.
-- Adopted Helm releases are managed by ArgoCD. Do not use `helm upgrade` on them unless a runbook explicitly says so.
+## Frontend
 
-## Specification maintenance
+- Thresh uses Claude CLI for design and frontend work. Read [web instructions](apps/web/AGENTS.md) and relevant installed Next.js docs before edits. Use Next.js App Router, React, TypeScript, Tailwind and Bun. Prefer existing components and browser APIs. Fall back to pnpm only for a Bun blocker.
+- Dark-only, `color-scheme: dark` on html. Restrained fills, softened corners and layers are fine. Acid affirms actions, active navigation and upvotes. Violet only downvotes, orange incompleteness, error only destructive actions. Show protection with full-contrast text and a lock. No public/status cyan.
+- Archivo for entities, natural-case sans for people, mono for compact metadata. Cap display type to containers and check mobile and translated copy. Separate navigation, evaluation and expanded-post scrolling. Use semantic headings, visible or sr-only. Verify keyboard focus and skip links, using unlayered CSS if Tailwind wins.
+- Motion gives feedback, respects reduced motion and avoids flashing. Three.js only in a lazy landing hero. Minimize client scope, cap DPR and geometry, pause offscreen or hidden, dispose resources and fall back to static for reduced motion, missing WebGL or errors. Keep content and auth independent.
 
-- Update `PROJECT_SPECIFICATION.md` in the same change when altering product behavior, API
-  contracts, data models, privacy/security behavior, or ownership boundaries, then refresh the
-  section map's line ranges (a stale map sends the next reader to the wrong section).
-- Do not put plans, target designs, open questions, acceptance checklists, or TODOs in
-  `PROJECT_SPECIFICATION.md`.
+## Backend
 
-## Commands
+- Python 3.13, FastAPI, SQLAlchemy, Alembic, Ruff and strict mypy. Keep routes and domain functions simple. Follow `services/<svc>/src/<pkg>/` layout and service-level tests. Share through `libs/py` only for real duplication. Prefer standard tools and existing patterns. Avoid speculative abstractions, compatibility shims, unrelated churn, service mesh, saga frameworks, multi-cloud or managed-only replacements for core OSS. Comment sparingly to explain why.
+- Users owns identity, profiles, Pages, follows and blocks. Social owns groups, posts, comments, votes, emoji, Feed and safety. Events owns events, follows and boosts. Media owns uploads, validation and WebP derivatives. Owners authorize access. Keep database sessions and joins within a domain, use SQL for relational work and cross boundaries through contracts.
+- Follow the [backend contract](docs/perlimen-lite-backend.md) for private router prefixes, per-schema roles and migrations. Use JSON over HTTPS externally. The monolith needs no NATS or CNPG. Keep GET /healthz and /readyz. Ship migrations inside the package as `<pkg>:migrations`. Build Alembic Config and logging in consistent migrate.py modules. Reserve alembic.ini for CLI use.
 
-Run from the repository root; `go-task --list` shows everything.
+## Checks
 
-```bash
-go-task check                               # lint, typecheck, test, build
-go-task web:audit | web:lint | web:typecheck | web:test | web:build
-go-task py:lint | py:typecheck | py:test
-go-task service:test SERVICE=users          # also service:lint, service:dev
-go-task lite:start | lite:stop              # isolated NUC dev stack, see docs/runbooks/perlimen-lite.md
-go-task infra:check                         # render every kustomization, reject inline Secret data
-go-task repo:secret-scan
-sudo python3 ops/install-buildah-seccomp.py  # node-local Buildah profile after runtime updates
-```
+Use [Taskfile.yml](Taskfile.yml) from the root (`go-task --list`). Run `go-task` with the relevant target.
 
-Live infra mutation needs explicit approval and a narrow reason. The CNPG restore gate (a backup plus a disposable restore cluster) is only for backup/data-sensitive work, run with explicit approval. Operator scripts are in `ops/`; after changing `ops/backup/` or `ops/cnpg-restore-gate.sh`, run `go-task ops:backup:install` so cron runs the new copy.
-
-The product and source are Perlimen. Deployed legacy identifiers are intentionally retained until a separate live migration; see `docs/rebranding.md`.
-
-## Stack
-
-- Frontend: Next.js App Router, React, TypeScript, Tailwind CSS, Bun.
-- Backend: Python 3.13, FastAPI, async where useful, SQLAlchemy/Alembic, Ruff, mypy.
-- Messaging: NATS Core request/reply and pub/sub. JetStream is deferred until a feature truly needs durable delivery.
-- Contracts: JSON over HTTPS for browser-facing APIs and JSON over HTTP/NATS between services.
-- Data: PostgreSQL via CloudNativePG. Each service owns its database or schema.
-- Object storage: SeaweedFS S3-compatible API. Backend owns buckets and object keys.
-- Secrets: OpenBao + External Secrets Operator. No plaintext secrets in git.
-- Observability: OpenTelemetry, Loki, Grafana, Tempo, Mimir, Grafana Alloy, OTel Collector.
-- CI/CD: GitHub Actions `ci-ok` gates PR merges and automatic publication. Application/build-input pushes to `main` start Woodpecker `deploy`, which waits for that exact SHA to pass `ci-ok`, pushes images to Harbor and opens an auto-merging digest PR against `infra/`. ArgoCD syncs once it merges. Docs/infra-only pushes never republish images. See `docs/release-and-deploy.md`.
-
-## Product Rules
-
-- Anonymous access is limited to the landing, login/register, password reset, email verification, and privacy routes plus direct event (`/events/[slug]`), user profile (`/u/[username]`), and Page profile (`/pages/[slug]`) detail routes.
-- Feed, all `/app/*` routes, the event catalog (`/events`), groups, post permalinks, and prototypes require a product session.
-- Login is required for interactions: follow, join, post, comment, vote, boost, upload, report, block, manage.
-- Product auth is custom email/password auth in `users`, exposed through the web BFF. Authentik is only for infra/internal/admin SSO.
-- Feed is named **Feed** (not Wall or Signal) and is chronological in MVP. Do not add algorithmic ranking, ML recommendations, or fake popularity metrics.
-- A Focus Feed (one card per viewport, explicit next/previous, expandable discussion, compact-list toggle) may be compared with the chronological list. It must stay opt-in or easily switchable and never become autoplay, opaque ranking, or an infinite loop.
-- Do not show fake live data. Use real backend data, an honest empty state, or hide the metric.
-- Boost is social support, not RSVP and not paid promotion.
-- Public identity is exactly one name per person: the unique registration username, rendered without an `@` prefix and in the case its owner typed. `display_name` is retired from user-facing surfaces; Pages keep their own display name and slug because they are entities, not people. Do not expose real-name fields as public social identity.
-- Usernames allow `A-Za-z0-9_.-` plus Polish diacritics, 3–30 characters. Keep the set explicit; never widen it with `\w` or `\p{L}`, which would admit Cyrillic and Greek lookalikes.
-- Username uniqueness folds case *and* diacritics, so `Żaba` and `Zaba` cannot coexist. That normalisation lives only in `services/users/src/users/domain/identity.py`. Email normalisation must not fold diacritics.
-- `@` is how a mention is typed, not how it reads: resolved mentions render as the bare name.
-- GDPR is a hard constraint: minimize data, delete or anonymize personal data, preserve public thread integrity where appropriate.
-- No third-party trackers. Analytics, if added, must be self-hosted and privacy-aware.
-
-## MVP Domain And Status
-
-Service ownership and shipped MVP state live in `PROJECT_SPECIFICATION.md` §5.2 and §3; do not pull post-MVP work into the MVP unless the user explicitly changes scope.
-
-## Non-Goals
-
-- No ticketing, split payments, paid promotion, creator monetization, or settlement in MVP.
-- No DMs, stories, friend graph, algorithmic feed, user-created groups, mobile app, PWA, or public self-serve guestlist application flow.
-- No separate admin panel unless a concrete role workflow forces it.
-- No service mesh, saga framework, multi-cloud, or managed-only replacement for core OSS infrastructure.
-- No new dependency because it is familiar. Use standard library, platform APIs, or existing project patterns first.
-
-## Service Boundaries
-
-- No cross-service database joins.
-- Service-owned data stays behind that service's API, NATS contract, or published event.
-- Shared code belongs only in `libs/py` when duplication is actually painful.
-- Python services should follow the existing FastAPI layout: `main.py`, `settings.py`, `api/`, `domain/`, `db/`, `messaging/`, `telemetry.py`, and `migrations/` inside the package, plus a service-level `tests/`.
-- Every service exposes `GET /healthz` and `GET /readyz`.
-- Domain authorization belongs in the owning service. Gateways may authenticate, but services make access decisions.
-
-## Frontend Rules
-
-- Keep the existing dark-only palette and its functional hue meanings. The modern Perlimen UI may use restrained filled surfaces, softened corners, layered layouts and intentional motion; the former terminal-only/no-fill rules no longer apply.
-- Use existing React components, native web APIs and Tailwind before adding libraries. Next.js remains the only web framework; no Astro split.
-- Three.js is approved only for a lazy-loaded landing hero. Keep its client boundary narrow, cap DPR/geometry, pause offscreen and in hidden tabs, dispose GPU resources, and provide a static fallback for reduced motion, unsupported WebGL and initialization failure. Never block content or auth on the effect.
-- Motion must respect `prefers-reduced-motion`, preserve keyboard/focus behavior, avoid flashing and autoplay, and give useful interaction feedback rather than fake activity or engagement loops.
-- `acid` affirms (primary action, active nav, upvote), `violet` is downvote only, `orange` flags incompleteness, protection uses full-contrast text plus a padlock, `error` is destructive only. `cyan` is retired from public/status surfaces.
-- Keep `color-scheme: dark` on `html`. Size large display type against capped containers, not the viewport; avoid minimum sizes that overflow mobile or translated copy.
-- Archivo display type names entities; people use natural-case sans. Keep human content and errors readable; mono is for compact metadata, not all UI copy.
-- Feed remains chronological and easy to read. Preserve separate navigation and evaluation actions at mobile widths and separate expanded-post scrolling from feed navigation.
-- Keep visible or `sr-only` semantic headings. Focus-revealed elements such as the skip link need unlayered CSS when Tailwind order overrides focus variants; verify actual focused rendering.
-- Public event, user and Page details retain SSR and Open Graph. Existing BFF/session, privacy and anonymous-access boundaries are not design knobs.
-- Read `apps/web/AGENTS.md` and installed Next.js docs before web edits. Bun remains the default; pnpm fallback is only for a real Bun blocker.
-
-## Backend Rules
-
-- Use Python 3.13 typing and keep `mypy` strict clean.
-- Prefer simple FastAPI routes and domain functions over framework-heavy abstractions.
-- Keep migrations inside the package at `services/<svc>/src/<pkg>/migrations` so they ship in the wheel. Address them as `<pkg>:migrations`, never via `__file__` or the working directory: the image installs with `--no-editable`, so the service directory does not exist at runtime.
-- Every `migrate.py` is identical apart from the package name and builds its Alembic `Config` in code; `alembic.ini` is for the CLI only, so logger levels live in `migrate.py`.
-- Migration Jobs run `python -m <svc>.migrate`. `uv` is build-time only (the app user cannot write `HOME`); the venv is first on `PATH`.
-- Lite is opt-in and uses a dedicated local PostgreSQL instance only. Its [backend contract](docs/perlimen-lite-backend.md) defines the entrypoint, role-scoped migrations and private router prefixes. Never point it at CNPG or pass a session across domains.
-- A failed migration hook must stay loud. GitOps keeps the failed Job (`hook-delete-policy: HookSucceeded`, without `BeforeHookCreation`), which turns the application Degraded and blocks the next sync until someone looks. An application can report Synced/Healthy while its sync operation failed, so never treat those two columns as proof that migrations ran.
-- Use Postgres for relational work. Do not move joins or filtering into Python when SQL is the right tool.
-- Standalone uses NATS request/reply for synchronous internal calls and pub/sub for non-critical
-  events. Lite starts no NATS clients; its optional operator gateway uses private HTTP only.
-- For critical events that must not be lost, design transactional outbox + retry + idempotent consumers before relying on NATS Core.
-- Do not log secrets, tokens, password hashes, reset tokens, or private location payloads.
-- Deploy pitfalls: ConfigMaps load via `envFrom` without a hash, so a ConfigMap-only change needs `kubectl -n threshold rollout restart deploy/<svc>`. A CNPG `Cluster` spec change restarts the DB and can race the migrate hook; delete the failed hook Job before re-syncing. Every service has a NetworkPolicy, so a new HTTP caller must be added to the callee's policy (a missing entry looks like a timeout).
-
-## Security And Secrets
-
-- For the public monolith outside k3s, the dedicated `perlimen-public` Bitwarden Secrets Manager project owns secrets (including auth and internal tokens). Sync to host+TPM2 systemd credentials only at deployment; never give runtime services BWS access. The OpenBao/ESO rules below still apply to the cluster. See `docs/runbooks/public-credentials.md`.
-
-- Never commit `.env` files, credentials, private keys, tokens, or rendered secrets.
-- `.env.example` may contain names and dummy values only.
-- Product passwords use Argon2id with project-controlled parameters and a pepper from OpenBao.
-- Sessions use HttpOnly Secure SameSite cookies and server-side hashed token material.
-- Internal shared tokens must stay server-side and come from OpenBao/ESO.
-- SeaweedFS/S3 credentials are backend-only. Browsers never receive direct S3 credentials.
-- QR check-in tokens must be short-lived, opaque, revocable, audience-scoped to check-in, and validated server-side. Do not use static QR codes or encode raw user/event IDs as proof.
-
-## Testing And Definition Of Done
-
-- Docs or copy: review the diff or rendered text. For a small UI change, check the affected screen. For a bug, reproduce the failing behavior and verify the fix.
-- Prefer an existing focused test. Add a small regression test when existing checks miss a likely failure. Skip duplicate cases, speculative combinations and checks that only assert file text.
-- Verify changed authorization, sessions, secrets and data integrity, including the relevant failure path. Check both ends of a changed service contract. For migrations, smoke-test against a disposable database.
-- Run `go-task infra:check` for manifest changes. Keep service settings and their ConfigMaps or ExternalSecrets together. The CNPG restore drill requires explicit approval.
-- Use wider suites for shared changes or when a focused check cannot establish correctness. CI runs the full checks on main.
-
-Before calling work done:
-
-- Tests relevant to the touched surface pass or the reason they were not run is stated.
-- No unrelated refactors or formatting churn.
-- No new fake data, secrets, or hidden product scope expansion.
-- Public/anonymous behavior remains correct for public pages.
-- `AGENTS.md` is updated if the change alters project rules, commands, or active scope.
-
-## Agent Behavior
-
-- Be conservative and local. Follow existing patterns before inventing a new abstraction.
-- Ask before destructive infra operations, secret rotation, live cluster changes, schema rewrites, or scope expansion.
-- Do not overwrite user changes or unrelated dirty files.
-- Do not add broad compatibility shims for unshipped branch work; replace in-progress code cleanly when asked.
-- Keep comments rare and explain why, not what.
-- If a recurring agent mistake happens, fix this file rather than relying on chat memory.
-- Make small local commits on main. A routine task ends with verified code integrated locally. Publish when requested or already authorized for the task. If branch protection blocks direct publication, report the blocker; ask before opening a source PR or changing protection.
-- Give concurrent writers separate worktrees. Integrate completed work serially. Once its owner has finished, verify the work is in main and the worktree is clean, then remove that task’s worktree with `git worktree remove`. Preserve active, dirty and unmerged worktrees. Keep programs spanning multiple packages within the approved scope.
-- Main-push publication/deployment is explicitly approved and automatic. Do not start manual release pipelines or bypass the CI/digest-PR path without maintainer approval.
-- Do not commit evidence files, logs, review transcripts, "closeout" reports or copies of source into any repository. Put a short verification summary in the commit message.
-- Size safeguards to this project: one maintainer, one NUC, pre-launch MVP. Do not design for hostile insiders, multi-tenant CI or enterprise compliance unless asked.
-- Never disable a working release, deploy or backup path before its replacement has worked end to end.
+- Review text diffs, inspect changed screens, reproduce bugs and verify fixes. Preserve anonymous access. Prefer focused existing tests, adding regression coverage for likely gaps. Avoid duplicate, speculative and text-only assertions.
+- Check failure paths for auth, sessions, secrets and integrity. Test both sides of changed contracts. Smoke-test migrations on a disposable DB. Broaden for shared changes or insufficient focused checks.
+- Targets include `web:audit`, `web:lint`, `web:typecheck`, `web:test`, `web:build`, `py:lint`, `py:typecheck`, `py:test`, `service:test SERVICE=users` (also service:lint and service:dev), `repo:secret-scan` and full `check`. CI runs on main.

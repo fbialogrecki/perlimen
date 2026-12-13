@@ -1,5 +1,7 @@
 # Perlimen Lite local development on the NUC
 
+> Historical procedure for a retired target. For the sole production deployment use the [public monolith runbook](public-credentials.md). Do not start this environment during routine work.
+
 Run this on the NUC as your regular user, from a dedicated checkout that contains
 both the Lite lifecycle commands and the modular API (`perlimen_lite/`). This is
 for synthetic data and loopback HTTP only. Do not attach a tunnel, proxy or LAN

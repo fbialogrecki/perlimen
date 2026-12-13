@@ -6,13 +6,11 @@ The product and source are Perlimen. Deployed legacy identifiers are intentional
 
 ## Runtime
 
-Perlimen is one product in one repository. “Lite” denotes a local runtime configuration, not a separate product or fork. The opt-in [Lite backend](perlimen-lite-backend.md) runs the product routers in one local FastAPI process, with four isolated schemas in one dedicated PostgreSQL database and media blobs in a private local directory. It does not change the deployed topology below.
+The [public NUC monolith](runbooks/public-credentials.md) is the only production deployment. Systemd runs Next.js on loopback 23300, the [modular API](perlimen-lite-backend.md) on 23800 and PostgreSQL on 25432. Four isolated schemas and private local media serve the product. BWS supplies host+TPM2 credentials. The host connector publishes only the web origin.
 
-The [NUC system services](runbooks/public-credentials.md) run the same backend in production mode with a standalone Next.js build, dedicated PostgreSQL volume and private media. They listen on loopback only, use separate host+TPM2 credentials and do not depend on the Lite timer or k3s. Installing them does not publish the application or move the Cloudflare routes.
+The monolith still uses perlimen_lite and its database and environment identifiers. The separate synthetic Lite instance, its pull timer and k3s are retired. Throughout this document, cluster workloads, OpenBao/ESO, NATS, S3, CNPG and GitOps describe the [retired standalone implementation](legacy-cluster.md). Never use those procedures to operate production.
 
-The existing cluster deployment uses single-node k3s on the maintainer's home server. Manifests stay plain Kubernetes so a managed cluster can replace k3s later; no production cloud is provisioned yet.
-
-Application workloads, all in namespace `threshold`:
+Legacy workloads, all in namespace `threshold`:
 
 - `apps/web`: Next.js app and BFF routes for browser-facing calls.
 - `services/users`: product auth, sessions, profiles, Pages, follows, notifications, the canonical block registry, account erasure.
@@ -156,9 +154,9 @@ sequenceDiagram
 
 ## Backups
 
-- Each service CNPG cluster archives WAL and takes a daily base backup through the Barman Cloud plugin to `s3://threshold-cnpg-backups/<cluster>`, with 14-day retention.
+- Each retired service CNPG cluster was configured to archive WAL and take a daily base backup through the Barman Cloud plugin to `s3://threshold-cnpg-backups/<cluster>`, with 14-day retention.
 - All four clusters share one S3 identity, `cnpg-backup`, read from OpenBao `threshold/cnpg/users-postgres/s3`. Separation between clusters is by prefix, not by credential.
-- The host also runs a Borg backup chain: daily `pg_dump` of every CNPG database plus Kubernetes/Helm exports, a weekly system tar that includes SeaweedFS, and a weekly CNPG restore gate. See `docs/runbooks/backup-restore.md`.
+- The former cluster backup design included: daily `pg_dump` of every CNPG database plus Kubernetes/Helm exports, a weekly system tar that includes SeaweedFS, and a weekly CNPG restore gate (now disabled). See `docs/runbooks/backup-restore.md`.
 - The public monolith uses a separate root-only, unencrypted Borg repository on the backup disk. A daily system timer pairs a PostgreSQL snapshot with the private media files and retains 14 days, independent of k3s.
 - Open question: old erasure notes assume 30-day backup retention, but the Borg archives keep monthly copies for about 6 months. This is unresolved.
 
@@ -166,7 +164,7 @@ sequenceDiagram
 
 On the public NUC, the optional production-only API drop-in uses `smtp.resend.com:587` with STARTTLS, a sending key from BWS via systemd and verified `perlimen.com` links. The base unit has no mail credential or remote egress. Synthetic Lite is restricted to local capture. See [production SMTP](runbooks/public-credentials.md#optional-public-smtp).
 
-`users` sends product-auth email (verification, password reset) through Resend SMTP at `smtp.resend.com:587` with STARTTLS. Host, port, security mode and timeout are in `users-config`. `ExternalSecret/users-email` reads enabled, username, password, sender and public web host from OpenBao `threshold/users/email`; the users Deployment consumes that Secret through optional `envFrom`. ESO synchronizes in Argo's wave -1 before the users rollout. With no Secret, SMTP remains off by default; after provisioning, real register/verify/reset delivery still requires a maintainer smoke.
+`users` in the retired cluster sent product-auth email (verification, password reset) through Resend SMTP at `smtp.resend.com:587` with STARTTLS. Host, port, security mode and timeout are in `users-config`. `ExternalSecret/users-email` reads enabled, username, password, sender and public web host from OpenBao `threshold/users/email`; the users Deployment consumes that Secret through optional `envFrom`. ESO synchronizes in Argo's wave -1 before the users rollout. With no Secret, SMTP remains off by default; after provisioning, real register/verify/reset delivery still requires a maintainer smoke.
 
 ## Public Tunnel
 
@@ -200,10 +198,4 @@ The inactive cluster connector (`threshold-cloudflared`) uses the same tunnel bu
 
 ## Deployment
 
-Application pushes to `main` publish images automatically and promote their digests into `infra/` through an auto-merging pull request; Argo CD syncs after the merge. Database migrations run as Argo CD `Sync` hook Jobs. See `docs/release-and-deploy.md`.
-
-The opt-in [Lite timer](runbooks/perlimen-lite.md#automatic-lite-deployment-dedicated-nuc-account)
-is separate from Argo CD. A trusted user service trials the CI-green `main` tip in an independent
-checkout and a private runtime network namespace. Only Web, API and PostgreSQL are forwarded to
-host loopback. After readiness, promotion rechecks the same CI proof, then remote `main`;
-recovery keeps the same private synthetic store.
+Publishing source to main runs CI. Verify the [public services](runbooks/public-credentials.md), migration result, deployed version and [public route](runbooks/cloudflare-tunnel.md) independently. Neither the [retired GitOps workflow](release-and-deploy.md) nor the [disabled synthetic pull timer](runbooks/perlimen-lite.md) deploys the public monolith.

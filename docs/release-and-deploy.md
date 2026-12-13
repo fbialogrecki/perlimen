@@ -1,5 +1,7 @@
 # Release And Deploy
 
+> Historical procedure for a retired target. For the sole production deployment use the [public monolith runbook](runbooks/public-credentials.md). Do not start this environment during routine work.
+
 Perlimen is one public repository. Product code, desired cluster state and operator tooling all live here. The former separate GitOps and ops repositories are archived and read-only.
 
 ## Repository Layout
