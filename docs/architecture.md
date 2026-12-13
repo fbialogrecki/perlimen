@@ -159,6 +159,7 @@ sequenceDiagram
 - Each service CNPG cluster archives WAL and takes a daily base backup through the Barman Cloud plugin to `s3://threshold-cnpg-backups/<cluster>`, with 14-day retention.
 - All four clusters share one S3 identity, `cnpg-backup`, read from OpenBao `threshold/cnpg/users-postgres/s3`. Separation between clusters is by prefix, not by credential.
 - The host also runs a Borg backup chain: daily `pg_dump` of every CNPG database plus Kubernetes/Helm exports, a weekly system tar that includes SeaweedFS, and a weekly CNPG restore gate. See `docs/runbooks/backup-restore.md`.
+- The public monolith uses a separate root-only, unencrypted Borg repository on the backup disk. A daily system timer pairs a PostgreSQL snapshot with the private media files and retains 14 days, independent of k3s.
 - Open question: old erasure notes assume 30-day backup retention, but the Borg archives keep monthly copies for about 6 months. This is unresolved.
 
 ## Email

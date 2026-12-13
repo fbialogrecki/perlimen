@@ -1,0 +1,18 @@
+[Unit]
+Description=Back up the Perlimen public database and media to the local Borg disk
+RequiresMountsFor=/mnt/backup
+After=perlimen-public-db.service
+StartLimitIntervalSec=1h
+StartLimitBurst=3
+
+[Service]
+Type=oneshot
+LoadCredentialEncrypted=PERLIMEN_LITE_BOOTSTRAP_PASSWORD:/etc/credstore.encrypted/perlimen-public/current/PERLIMEN_LITE_BOOTSTRAP_PASSWORD
+UMask=0077
+LimitCORE=0
+Nice=10
+IOSchedulingClass=idle
+ExecStart=/opt/perlimen-public/current/python/bin/python3.13 -I -B /usr/local/libexec/perlimen-public-backup.py
+TimeoutStartSec=1h
+Restart=on-failure
+RestartSec=5min

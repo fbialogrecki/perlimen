@@ -1,9 +1,30 @@
 # Backup And Restore
 
-A backup is not trusted until a restore from it has succeeded. There are two independent layers:
+A backup is not trusted until a restore from it has succeeded. The public monolith has a dedicated job, separate from the two legacy layers:
 
 1. **CNPG object-store backups** inside the cluster: continuous WAL archiving plus a daily base backup per database.
 2. **Host Borg backups** on the server: logical dumps, Kubernetes/Helm exports, home directory, and a weekly system tar.
+
+## Public monolith on the NUC
+
+`perlimen-public-backup.timer` runs daily at 03:15 host time with catch-up after downtime. The separate root-owned, mode 0700 Borg 1 repository `/mnt/backup/borg/perlimen-public` is **unencrypted** on the local backup disk. Anyone with physical disk access can read it. There is no off-site copy. Successful runs retain `public-*` archives within 14 days and compact this repository only. Failures retry after five minutes, at most three starts per hour.
+
+`ops/public_backup.py` exports a read-only PostgreSQL snapshot for `pg_dump`, takes a Btrfs reflink copy of private media, and rejects a different file set or size from that snapshot. Blobs are immutable. Writers stay online. The archive contains `database.dump`, `media/` and `release`, not deployment credentials or cluster data. Keep BWS recovery access separately.
+
+```bash
+# Only on initial provisioning, after verifying the mounted backup disk and an absent target:
+sudo borg init --encryption=none /mnt/backup/borg/perlimen-public
+# Install updates from the repository root:
+sudo install -m 0644 ops/public_backup.py /usr/local/libexec/perlimen-public-backup.py
+sudo install -m 0644 ops/systemd/perlimen-public-backup.* /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl start perlimen-public-backup.service
+sudo systemctl enable --now perlimen-public-backup.timer
+sudo borg list /mnt/backup/borg/perlimen-public
+sudo borg check --verify-data /mnt/backup/borg/perlimen-public
+```
+
+Restore a trusted archive with `borg extract` in a new private directory as root. Use a disposable PostgreSQL 17 instance with `lite_bootstrap`, the eight `lite_{users,social,events,media}_{migration,runtime}` logins and no `perlimen_lite` database. Run `pg_restore --exit-on-error --create -U lite_bootstrap -d postgres database.dump` **only against that isolated target**. Check owners, all four Alembic heads and the media inventory. Restore the matching media directory with owner `perlimen-public`, mode 0700 and files 0600. Before a live recovery, reconcile erasures since the archive, use the matching code and secrets and get explicit approval. Never restore over running services.
 
 ## CNPG Object-Store Backups
 

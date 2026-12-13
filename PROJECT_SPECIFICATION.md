@@ -433,9 +433,9 @@ the BFF also sends the internal token to the pinned loopback `/users` endpoint w
 - Auth audit logs store keyed hashes of subject, IP and user agent, not raw values.
 - Account erasure (§3.12) deletes or anonymizes personal data across all four data services
   while keeping public thread integrity (authors become unlinked "Deleted User" labels).
-- Backups: each CNPG cluster archives WAL and takes daily base backups through the Barman
-  Cloud plugin with 14-day retention. Host-level backups are described in
-  `docs/runbooks/backup-restore.md`.
+- Each CNPG cluster has Barman WAL and daily base backups. The public monolith has separate
+  daily PostgreSQL and media backups in an unencrypted local Borg repository. Both retain
+  14 days. See `docs/runbooks/backup-restore.md` for recovery and legacy host backups.
 
 ---
 
