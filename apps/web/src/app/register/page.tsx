@@ -2,6 +2,7 @@ import type { Metadata } from "next"
 import { getTranslations } from "next-intl/server"
 import { redirect } from "next/navigation"
 
+import { FontPreload } from "@/app/fonts/preload"
 import { auth } from "@/auth"
 import { AuthCard } from "@/components/auth/auth-card"
 import { AuthShell } from "@/components/auth/auth-shell"
@@ -27,6 +28,7 @@ export default async function RegisterPage({
 
   return (
     <AuthShell scope="login">
+      <FontPreload name="ibm-plex-mono-latin-600-normal" />
       <AuthCard initialMode="register" callbackUrl={safeCallback} />
     </AuthShell>
   )

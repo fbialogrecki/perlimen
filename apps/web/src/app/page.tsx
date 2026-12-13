@@ -16,9 +16,10 @@ import {
   UserCircle,
 } from "@phosphor-icons/react/ssr"
 import type { Icon } from "@phosphor-icons/react"
-import { getTranslations } from "next-intl/server"
+import { getLocale, getTranslations } from "next-intl/server"
 import Link from "next/link"
 
+import { FontPreload } from "@/app/fonts/preload"
 import { auth } from "@/auth"
 import { LocaleSwitcher } from "@/components/i18n/locale-switcher"
 import { LogoutButton } from "@/components/auth/logout-button"
@@ -73,7 +74,7 @@ function Question({ question, answer }: { question: string; answer: string }) {
 }
 
 export default async function Landing() {
-  const [session, t] = await Promise.all([auth(), getTranslations("landing")])
+  const [session, t, locale] = await Promise.all([auth(), getTranslations("landing"), getLocale()])
   const authed = Boolean(session?.user)
   const ctaHref = session?.user ? authenticatedHref(session, "/app") : "/register"
   const ctaLabel = authed ? t("enterFeed") : t("createAccount")
@@ -87,6 +88,8 @@ export default async function Landing() {
 
   return (
     <main className="relative bg-pitch text-raw-white">
+      {locale === "en" && <FontPreload name="archivo-latin-ext-wght-normal" />}
+      <FontPreload name="ibm-plex-mono-latin-500-normal" />
       <a
         href="#content"
         className="skip-link rounded-control border border-acid bg-pitch px-4 py-2 text-sm font-semibold text-acid"
