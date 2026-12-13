@@ -1,0 +1,26 @@
+[Unit]
+Description=Perlimen public monolith: Cloudflare connector
+Wants=network-online.target perlimen-public-web.service
+After=network-online.target perlimen-public-web.service
+
+[Service]
+ExecCondition=/usr/bin/bash -c 'test "$(systemctl is-active k3s.service)" = inactive'
+ExecCondition=/usr/bin/systemctl is-active --quiet perlimen-public-web.service
+LoadCredentialEncrypted=TUNNEL_TOKEN:/etc/credstore.encrypted/perlimen-public/current/TUNNEL_TOKEN
+RuntimeDirectory=perlimen-public-cloudflared
+RuntimeDirectoryMode=0700
+LimitCORE=0
+UMask=0077
+ExecStartPre=/usr/bin/install -m 0400 -o 65532 %d/TUNNEL_TOKEN %t/perlimen-public-cloudflared/token
+ExecStart=/usr/bin/podman run --rm --name perlimen-public-cloudflared --pull=never --http-proxy=false \
+    --network=host --read-only --cap-drop=ALL --security-opt=no-new-privileges --log-driver=none \
+    --volume %t/perlimen-public-cloudflared/token:/run/tunnel-token:ro,Z \
+    docker.io/cloudflare/cloudflared@sha256:9b49eed8f62806d5d45ddf59ecefb5710429598ea6d3fcccd2af938f621b2b07 \
+    tunnel --no-autoupdate --no-prechecks --edge-ip-version 4 --metrics 127.0.0.1:23041 \
+    run --token-file /run/tunnel-token
+ExecStop=/usr/bin/podman stop --ignore --time=35 perlimen-public-cloudflared
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

@@ -11,6 +11,8 @@ A refresh does not rotate passwords in PostgreSQL or reload running services. Co
 
 ## Local production start (no ingress)
 
+For the separately authorized public route and boot activation, see [Active NUC origin](cloudflare-tunnel.md#active-nuc-origin). The steps below are only the prerequisite local check, not an isolation procedure for an already public host.
+
 The system units in `ops/systemd/perlimen-public-*.service` use a root-owned `/opt/perlimen-public/current` release with `bun`, `web/server.js` (Next standalone plus `.next/static`), `with-credentials.sh`, `perlimen_lite/` and `python/bin/python3.13` with the frozen non-editable workspace packages in its site-packages. Do not symlink into an operator checkout. The `perlimen-public` system user owns `/var/lib/perlimen-public/media` (0700). The web and migration units use separate dynamic users.
 
 System Podman must already have `docker.io/library/postgres:17-alpine` (postgres UID 70). The dedicated `perlimen-public-pg` volume persists across stops. For a first installation verify the volume does not already exist. Never reuse Lite or cluster storage. PostgreSQL uses host networking with `listen_addresses=127.0.0.1` and SCRAM on TCP and Unix sockets. Do not replace this with a bridge port mapping: DNAT breaks the localhost-only systemd policy on the API and migrator.

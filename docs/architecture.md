@@ -167,9 +167,9 @@ sequenceDiagram
 
 ## Public Tunnel
 
-`perlimen.com` is the approved hostname for a remotely managed Cloudflare Tunnel, with `cloudflared` owned by the `threshold-cloudflared` Argo CD Application. The connector reads OpenBao `secret/threshold/cloudflared` property `token` through ESO and a read-only Secret volume; credentials never appear in command arguments or git.
+Cloudflare HTTPS → `perlimen-puter` → `http://127.0.0.1:23300` serves `perlimen.com`. The NUC runs a digest-pinned, non-root `cloudflared` container under systemd on the host network. It receives only the encrypted BWS connector credential through a runtime file. The web BFF trusts one proxy hop. Neither the API, PostgreSQL, connector metrics nor the synthetic development stack is published.
 
-The approved public path is Cloudflare HTTPS → `cloudflared` → `http://web.threshold.svc.cluster.local:80`. It deliberately bypasses private Traefik redirects. NetworkPolicy allows the connector to reach only web pods, cluster DNS and Cloudflare's global IPv4 tunnel edges on TCP/UDP 7844. No admin, backend API, webhook or private-network routes are approved. LAN ingress remains unchanged. See [the activation and verification runbook](runbooks/cloudflare-tunnel.md); deployment alone does not prove that the tunnel or public hostname works.
+The inactive cluster connector (`threshold-cloudflared`) uses the same tunnel but a different network and OpenBao/ESO. Do not mix the two. The existing webhook-only route still needs its cluster origin; it is unavailable while k3s is off. The host monolith has no cluster SMTP credentials or CNPG backup coverage. See [the activation and verification runbook](runbooks/cloudflare-tunnel.md).
 
 ## Private DNS And TLS
 

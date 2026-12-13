@@ -5,7 +5,7 @@
 | **Status** | Accepted — describes shipped behavior |
 | **Version** | 1.2.0 |
 | **Owner** | Engineering |
-| **Last updated** | 2026-12-12 |
+| **Last updated** | 2026-12-13 |
 | **Verified against** | `apps/web/src/`, `apps/web/package.json`, `services/*/src/`, `libs/py/perlimen_common/`, `perlimen_lite/`, `infra/argocd/`, `infra/kustomize/`, `.github/workflows/ci.yml`, `.woodpecker/`, `Taskfile.yml`, `pyproject.toml` |
 
 ## Purpose of this file
@@ -363,9 +363,9 @@ service.
 - Secrets: OpenBao, synced by External Secrets Operator.
 - The cluster runs on one NUC host. Woodpecker, Harbor, OpenBao and Authentik also run in
   it; OpenBao, Harbor and Authentik are installed outside Argo CD.
-- Public access: `cloudflared` (Argo CD app `threshold-cloudflared`) forwards to the web
-  Service only. A separate webhook-only proxy (`threshold-woodpecker-webhook`) exposes the
-  Woodpecker hook endpoint.
+- Public access: the NUC system connector forwards `perlimen.com` to the production web on
+  `127.0.0.1:23300`. The separate `hooks.perlimen.com` rule still targets the cluster's
+  webhook-only proxy and does not reach the monolith. The k3s connector is inactive.
 
 The opt-in local backend (`perlimen_lite.main:app`) mounts the four product routers under
 `/users`, `/social`, `/events` and `/media` behind the internal token. Users still authenticates
@@ -374,7 +374,7 @@ a separate Alembic ledger, migration login and non-owner runtime login. Root rea
 the four heads and the private media directory. Lite starts neither a NATS broker nor NATS
 clients. The optional Authentik gateway is a separate process, not part of product login.
 The [NUC system units](docs/runbooks/public-credentials.md) run a separate loopback-only production
-instance of [this backend](docs/perlimen-lite-backend.md) with its own data and BWS credentials, without switching ingress.
+instance of [this backend](docs/perlimen-lite-backend.md) with its own data and encrypted BWS credentials.
 
 ### 6.2 Service-to-service transports
 
