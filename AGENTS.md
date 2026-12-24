@@ -44,7 +44,7 @@ One maintainer, one NUC, one public modular monolith. Perlimen helps music commu
 
 - Python 3.13, FastAPI, SQLAlchemy, Alembic, Ruff and strict mypy. Keep routes and domain functions simple. Follow `services/<svc>/src/<pkg>/` layout and service-level tests. Share through `libs/py` only for real duplication. Prefer standard tools and existing patterns. Avoid speculative abstractions, compatibility shims, unrelated churn, service mesh, saga frameworks, multi-cloud or managed-only replacements for core OSS. Comment sparingly to explain why.
 - Users owns identity, profiles, Pages, follows and blocks. Social owns groups, posts, comments, votes, emoji, Feed and safety. Events owns events, follows and boosts. Media owns uploads, validation and WebP derivatives. Owners authorize access. Keep database sessions and joins within a domain, use SQL for relational work and cross boundaries through contracts.
-- Follow the [backend contract](docs/backend.md) for private router prefixes, per-schema roles and migrations. Use JSON over HTTPS externally. The monolith needs no NATS or CNPG. Keep GET /healthz and /readyz. Ship migrations inside the package as `<pkg>:migrations`. Build Alembic Config and logging in consistent migrate.py modules. Reserve alembic.ini for CLI use.
+- Follow the [backend contract](docs/backend.md) for private router prefixes, per-schema roles and migrations. Use JSON over HTTPS externally. The monolith needs no NATS or CNPG. Keep GET /healthz and /readyz. Ship migrations inside the package as `<pkg>:migrations`. Build the Alembic Config in `perlimen_lite/database.py` and set up logging in `perlimen_lite/migrate.py`, the only migrator. Reserve alembic.ini for CLI use.
 
 ## Checks
 
