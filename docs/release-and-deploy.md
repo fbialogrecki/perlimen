@@ -1,6 +1,6 @@
 # Release the public monolith
 
-One NUC runs a root-owned release at `/opt/perlimen-public/current` with systemd credentials. The [production units](runbooks/public-credentials.md), [host connector](runbooks/cloudflare-tunnel.md) and [backup service](runbooks/backup-restore.md) are installed separately. A push runs CI. The publishing agent runs the foreground release command after the push.
+One NUC runs a root-owned release at `/opt/perlimen-public/current` with systemd credentials. The [production units](runbooks/public-credentials.md), [host connector](runbooks/cloudflare-tunnel.md) and [backup service](runbooks/backup-restore.md) are installed separately. A push runs CI. Only run the foreground release command with explicit production approval.
 
 ## Install the controller
 
@@ -15,7 +15,7 @@ Only the installed controller runs with sudo. Never run checkout scripts as root
 
 ## Ship
 
-From the repository root on verified local main, check that the outgoing commits belong to the task. Push directly when authorized. Allow 30 minutes for CI, 25 for the builder and extra time for activation and recovery. Keep the session open until the command exits.
+From the repository root on verified local main, check that the outgoing commits belong to the task. Use the commands below only when both direct push and production activation are authorized. Allow 30 minutes for CI, 25 for the builder and extra time for activation and recovery. Keep the session open until the command exits.
 
 ```bash
 sha=$(git rev-parse HEAD)

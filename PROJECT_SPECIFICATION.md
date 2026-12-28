@@ -378,7 +378,7 @@ is independent of product login. See [backend](docs/backend.md).
 
 - Every push to main and pull request runs the security, Python and web jobs in
   `.github/workflows/ci.yml`. The aggregate `ci-ok` requires all three to pass.
-- The publishing agent runs `ci/deploy/release.py ship` with the exact main SHA after pushing.
+- Only an explicitly approved deployment runs `ci/deploy/release.py ship` with the exact main SHA.
   The controller verifies CI before and after the build. Check the installed revision,
   migration result and live endpoints separately. See [delivery](docs/release-and-deploy.md),
   [production units](docs/runbooks/public-credentials.md) and [tunnel](docs/runbooks/cloudflare-tunnel.md).
