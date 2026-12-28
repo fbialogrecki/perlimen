@@ -1,6 +1,4 @@
 # generated / local
-graphify-out/
-**/graphify-out/
 .cursor/
 .cursorrules
 .worktrees/

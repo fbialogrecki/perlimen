@@ -1,0 +1,24 @@
+# Extend .gitignore without hiding service code, migrations or systemd units.
+*.env
+*.pem
+*.key
+*.p12
+*.pfx
+id_ed25519*
+id_rsa*
+secrets/
+credentials/
+private/
+backups/
+uploads/
+/media/
+*.dump
+*.sqlite*
+*.db
+*.csv
+*.jsonl
+*.tar*
+*.zip
+*.woff*
+*.tsbuildinfo
+coverage/
